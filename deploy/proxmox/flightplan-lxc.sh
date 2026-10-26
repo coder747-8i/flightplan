@@ -123,12 +123,18 @@ say "Installing Flightplan in $CTID ($ctip)"
 install_into "$CTID"
 
 code="$(pct exec "$CTID" -- cat /opt/flightplan/data/setup-code.txt 2>/dev/null || true)"
+cycle="$(pct exec "$CTID" -- python3 -c 'import json; print(json.load(open("/opt/flightplan/data/build/manifest.json")).get("cycle") or "")' 2>/dev/null || true)"
+if [ -n "$cycle" ]; then
+  data="FAA cycle $cycle installed (kept; the next cycle is built when the FAA publishes it)"
+else
+  data="building now (10 to 30 min): pct exec $CTID -- journalctl -fu flightplan-data"
+fi
 cat <<EOF
 
 Flightplan is running in container $CTID.
   Open:        http://$ctip:$PORT
   Setup code:  ${code:-see: pct exec $CTID -- cat /opt/flightplan/data/setup-code.txt}
-  Chart data:  building now (about 30 min): pct exec $CTID -- journalctl -fu flightplan-data
+  Chart data:  $data
   Tunnel:      in Cloudflare Zero Trust, point a public hostname at http://$ctip:$PORT
                (cloudflared can run on any machine on this network)
   Update:      copy a newer package here, unpack it, then: CTID=$CTID UPDATE=1 bash flightplan/deploy/flightplan-lxc.sh
