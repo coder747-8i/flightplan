@@ -200,5 +200,10 @@ echo "Flightplan is running:  http://${ip:-<this machine>}:$PORT"
 if [ -f "$APP/data/setup-code.txt" ]; then
   echo "Setup code (enter it in the browser to set your password):  $(cat "$APP/data/setup-code.txt")"
 fi
-echo "Chart data is building in the background: journalctl -fu flightplan-data"
+cycle="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("cycle") or "")' "$APP/data/build/manifest.json" 2>/dev/null || true)"
+if [ -n "$cycle" ]; then
+  echo "Chart data: FAA cycle $cycle installed (kept; the next cycle is built when the FAA publishes it)"
+else
+  echo "Chart data is building in the background (10 to 30 min): journalctl -fu flightplan-data"
+fi
 echo "Cloudflare tunnel: point a public hostname at http://${ip:-<this machine>}:$PORT"
