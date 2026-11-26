@@ -6,10 +6,16 @@ TC="${TIPPECANOE:-$HOME/.local/bin/tippecanoe}"
 B=data/build
 mkdir -p tiles
 
+# georeferenced FAA airport diagrams (pipeline/build_diagrams.py), when that step produced them
+DIAGRAMS=""
+if [ -s $B/diagram_pavement.geojson ] && [ -s $B/diagram_labels.geojson ]; then
+  DIAGRAMS="-L diagram_pavement:$B/diagram_pavement.geojson -L diagram_labels:$B/diagram_labels.geojson"
+fi
+
 "$TC" -q -f -o tiles/aero.pmtiles -n "FAA aero points" -Z3 -z13 -r1 \
   --no-feature-limit --no-tile-size-limit --extend-zooms-if-still-dropping \
   -L airports:$B/airports.geojson -L navaids:$B/navaids.geojson -L fixes:$B/fixes.geojson \
-  -L runways:$B/runways.geojson -L airways:$B/airways.geojson
+  -L runways:$B/runways.geojson -L airways:$B/airways.geojson $DIAGRAMS
 
 "$TC" -q -f -o tiles/airspace.pmtiles -n "FAA airspace" -Z4 -z11 \
   --no-feature-limit --no-tile-size-limit --no-tiny-polygon-reduction --detect-shared-borders \

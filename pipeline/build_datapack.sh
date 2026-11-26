@@ -44,7 +44,7 @@ if [ ! -x .venv/bin/python ]; then
   python3 -m venv .venv || { echo "couldn't create .venv (Debian/Ubuntu: sudo apt install python3-venv)" >&2; exit 1; }
 fi
 # duckdb 2.x has no httpfs extension published yet; the Overture step needs it
-deps=("duckdb<2" shapely)
+deps=("duckdb<2" shapely pymupdf pillow)
 if .venv/bin/python -m pip --version >/dev/null 2>&1 || .venv/bin/python -m ensurepip -q >/dev/null 2>&1; then
   .venv/bin/python -m pip install -q --upgrade "${deps[@]}"
 elif command -v uv >/dev/null; then
@@ -98,6 +98,9 @@ python3 -I pipeline/build_nasr.py
 .venv/bin/python -I pipeline/build_airspace_index.py
 python3 -I pipeline/build_airways.py
 .venv/bin/python -I pipeline/build_fbo.py
+step "Airport diagrams (FAA d-TPP)"
+# best effort: airports whose diagram can't be placed, or a FAA site that is down, just go without
+.venv/bin/python -I pipeline/build_diagrams.py || echo "airport diagrams skipped"
 step "Tiles"
 TIPPECANOE="$TC" ./pipeline/build_tiles.sh
 step "Data pack"

@@ -28,7 +28,7 @@ export const LAYER_GROUPS = {
   airportsPrivate: ['apt-private', 'apt-private-label'],
   heliports: ['apt-heli'],
   runways: ['runways-soft', 'runways-hard'],
-  taxiways: ['taxi-apron', 'taxi-line', 'taxi-label'],
+  taxiways: ['diag-pavement', 'diag-label', 'taxi-apron', 'taxi-line', 'taxi-label'],
   navaids: ['nav-rose', 'nav-symbol', 'nav-label'],
   vfrWaypoints: ['fix-vfr', 'fix-vfr-label'],
   ifrFixes: ['fix-ifr', 'fix-ifr-label'],
@@ -218,7 +218,12 @@ export function buildStyle(p: Palette): StyleSpecification {
       filter: ['==', ['get', 'level'], 'high'],
       paint: { 'line-color': p.military, 'line-width': zoomWidth([[6, 0.7], [12, 1.6]]), 'line-opacity': 0.5 },
     },
-    // taxiways and aprons come from OpenStreetMap's aeroway data in the basemap, so they appear as you zoom in
+    // FAA airport diagrams, georeferenced by pipeline/build_diagrams.py: pavement and taxiway names
+    {
+      id: 'diag-pavement', type: 'fill', source: 'aero', 'source-layer': 'diagram_pavement', minzoom: 11.5,
+      paint: { 'fill-color': p.apron, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 11.5, 0.5, 14, 0.85] },
+    },
+    // taxiways and aprons also come from OpenStreetMap's aeroway data in the basemap, so they appear as you zoom in
     {
       id: 'taxi-apron', type: 'fill', source: 'base', 'source-layer': 'aeroway', minzoom: 12,
       filter: ['==', ['get', 'class'], 'apron'],
@@ -245,6 +250,15 @@ export function buildStyle(p: Palette): StyleSpecification {
       id: 'runways-hard', type: 'line', source: 'aero', 'source-layer': 'runways', minzoom: 11,
       filter: ['==', ['get', 'hard'], 1],
       paint: { 'line-color': p.runway, 'line-width': zoomWidth([[11, 2.5], [14, 10], [16, 34]]) },
+    },
+
+    {
+      id: 'diag-label', type: 'symbol', source: 'aero', 'source-layer': 'diagram_labels', minzoom: 14,
+      layout: {
+        'text-field': ['get', 'text'], 'text-font': FONT_BOLD, 'text-rotate': ['get', 'rot'], 'text-rotation-alignment': 'map',
+        'text-size': ['interpolate', ['linear'], ['zoom'], 14, 9, 18, 15], 'text-allow-overlap': false,
+      },
+      paint: { 'text-color': p.label, 'text-halo-color': p.labelHalo, 'text-halo-width': 1.5 },
     },
 
     // ---- labels for airspace -------------------------------------------------

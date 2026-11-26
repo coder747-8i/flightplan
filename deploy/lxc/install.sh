@@ -98,7 +98,7 @@ fi
 
 say "Python environment for the data pipeline"
 [ -x "$APP/work/.venv/bin/python" ] || python3 -m venv "$APP/work/.venv"
-"$APP/work/.venv/bin/python" -m pip install -q --no-cache-dir --upgrade "duckdb<2" shapely
+"$APP/work/.venv/bin/python" -m pip install -q --no-cache-dir --upgrade "duckdb<2" shapely pymupdf pillow
 
 chown -R flightplan:flightplan "$APP"
 chmod 0750 "$APP/data"

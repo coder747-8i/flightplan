@@ -20,6 +20,7 @@ const FILES: &[(&str, &str)] = &[
     ("build_airspace_index.py", include_str!("../../pipeline/build_airspace_index.py")),
     ("build_airways.py", include_str!("../../pipeline/build_airways.py")),
     ("build_fbo.py", include_str!("../../pipeline/build_fbo.py")),
+    ("build_diagrams.py", include_str!("../../pipeline/build_diagrams.py")),
     ("make_datapack.py", include_str!("../../pipeline/make_datapack.py")),
 ];
 

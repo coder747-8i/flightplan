@@ -280,6 +280,17 @@ pub fn render(inp: &Inputs, look: &Look) -> Pixmap {
                 }
             }
         }
+        if z >= 11.5 && look.layers.on(Group::Taxiways) {
+            if let Some(l) = src.data.layer("diagram_pavement") {
+                let ts = transform_for(src, inp.z, inp.x, inp.y, l.extent, size as f32);
+                let op = lin(z, &[(11.5, 0.5), (14.0, 0.85)]);
+                for f in l.features.iter().filter(|f| f.kind == GeomType::Polygon) {
+                    if let Some(path) = path_of(f, true) {
+                        cv.fill(&path, ts, p.apron.alpha(op));
+                    }
+                }
+            }
+        }
         if z >= 12.0 && look.layers.on(Group::Taxiways) {
             if let Some(base) = &inp.base {
                 if let Some(l) = base.data.layer("aeroway") {
