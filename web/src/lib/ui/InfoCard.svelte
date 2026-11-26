@@ -116,7 +116,7 @@
 </script>
 
 {#if sel}
-  <aside class="card glass">
+  <aside class="card glass" style:--drawer-h={`${app.drawerHeight ? app.drawerHeight + 12 : 0}px`}>
     {#if sel.kind === 'airport'}
       <header>
         <div class="title">
@@ -305,7 +305,7 @@
     top: 60px;
     right: 12px;
     width: 360px;
-    max-height: calc(100% - 72px);
+    max-height: calc(100% - 72px - var(--drawer-h, 0px));
     display: flex;
     flex-direction: column;
     z-index: 14;

@@ -266,7 +266,7 @@ def _frame_from_pair(lat0, lon0, A, B, a_pdf, b_pdf):
     return Frame(lat0, lon0, s, e, n, P)
 
 
-def solve_from_runways(page, con, icao, faa_id):
+def solve_from_runways(page, con, icao, faa_id, pav=None, rwys=None):
     """Place a diagram without tick labels by matching its drawn runways to the FAA runway ends."""
     lat0, lon0, _ = runways_of(con, icao, faa_id)
     row = con.execute("select site_no from airport where icao=?", (icao,)).fetchone() if icao else None
@@ -325,10 +325,27 @@ def solve_from_runways(page, con, icao, faa_id):
 
     def same(f, g):  # the same placement reached from another drawn segment
         return np.linalg.norm(f.P - g.P) < 6 and np.linalg.norm(f.e - g.e) < 0.03 and abs(f.s - g.s) / g.s < 0.03
-    rival = next((c for c in cands[1:] if not same(c[1], top[1])), None)
-    if rival and rival[0] >= top[0] * 0.999:
-        return None, "ambiguous match (symmetric runway layout and no readable runway numbers)"
-    return top[1], ""
+    # Distinct placements that score (nearly) as well as the best one: symmetric layouts, a runway drawn
+    # either way round, no readable runway numbers. Break the tie rather than give up.
+    group = []
+    for sc, fr in cands:
+        if sc < top[0] * 0.98:
+            break
+        if not any(same(fr, g[1]) for g in group):
+            group.append((sc, fr))
+        if len(group) >= 8:
+            break
+    if len(group) == 1:
+        return top[1], ""
+    # 1) how well the runways land on the drawn pavement, 2) charts are drawn roughly north-up
+    def key(c):
+        fit = check_runways(c[1], pav, rwys, page) if pav is not None and rwys else 0.0
+        return (round(fit, 1), -c[1].n[1] * 0.5 + 0.5, c[0])
+    group.sort(key=key, reverse=True)
+    best, rival = key(group[0]), key(group[1])
+    if best[0] == rival[0] and abs(best[1] - rival[1]) < 0.05:
+        return None, "ambiguous match (identical fit and the same orientation)"
+    return group[0][1], ""
 
 
 def place(pdf_bytes, con, icao, faa_id, min_fit=0.85):
@@ -347,7 +364,7 @@ def place(pdf_bytes, con, icao, faa_id, min_fit=0.85):
         frame, why = None, "tick labels don't line the runways up"
     if frame is None:
         how = "runways"
-        frame, why2 = solve_from_runways(page, con, icao, faa_id)
+        frame, why2 = solve_from_runways(page, con, icao, faa_id, pav, rwys)
         if frame is None:
             return None, f"{why}; {why2}"
     fit = check_runways(frame, pav, rwys, page)

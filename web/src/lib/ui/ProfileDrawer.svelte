@@ -272,7 +272,7 @@
         </svg>
 
         {#if hoverInfo && !plan.picked}
-          <div class="tip glass" style:left={`${Math.min(x(hoverInfo.s.d) + 12, width - 240)}px`}>
+          <div class="tip glass" style:left={`${12 + Math.max(0, Math.min(x(hoverInfo.s.d) + 12, width - 240))}px`}>
             <div class="num"><b>{hoverInfo.s.d.toFixed(1)} NM</b> · planned {Math.round(hoverInfo.alt).toLocaleString()} ft</div>
             <div class="num">Terrain {Math.round(hoverInfo.s.elev).toLocaleString()} ft · highest nearby {Math.round(hoverInfo.s.max).toLocaleString()} ft</div>
             <div class="num" class:bad={hoverInfo.clr < 500} class:warn={hoverInfo.clr >= 500 && hoverInfo.clr < 1000}>Clearance {Math.round(hoverInfo.clr).toLocaleString()} ft</div>
@@ -283,7 +283,7 @@
         {#if plan.picked}
           {@const c = plan.picked}
           {@const inc = plan.incursions.filter((i) => i.c === c)}
-          <div class="picked glass" style:left={`${Math.min(Math.max(x(c.from), PAD.l), width - 300)}px`}>
+          <div class="picked glass" style:left={`${12 + Math.min(Math.max(x(c.from), PAD.l), width - 300)}px`}>
             <div class="ph">
               <b>{c.name}</b>
               <button class="btn ghost x" onclick={() => (plan.picked = null)} aria-label="Close"><X size={14} /></button>
@@ -379,7 +379,8 @@
     background: rgba(210, 58, 58, 0.12);
   }
   .chart {
-    position: relative;
+    /* not positioned on purpose: the hover tip and picked card anchor to the drawer and sit above it */
+    display: block;
   }
   svg {
     display: block;
@@ -458,7 +459,7 @@
   .tip,
   .picked {
     position: absolute;
-    top: 26px;
+    bottom: calc(100% + 8px); /* above the drawer so the profile itself stays visible under the cursor */
     padding: 8px 10px;
     font-size: 11.5px;
     width: 228px;
