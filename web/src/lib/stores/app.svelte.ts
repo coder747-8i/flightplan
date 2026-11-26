@@ -6,6 +6,8 @@ export type Panel = 'none' | 'layers' | 'route' | 'weather' | 'aircraft' | 'brie
 const DEFAULT_LAYERS: Record<LayerGroup, boolean> = {
   terrain: true,
   basemap: true,
+  countryBorders: true,
+  stateBorders: true,
   classB: true,
   classC: true,
   classD: true,
@@ -20,6 +22,7 @@ const DEFAULT_LAYERS: Record<LayerGroup, boolean> = {
   airportsPrivate: true,
   heliports: false,
   runways: true,
+  taxiways: true,
   navaids: true,
   vfrWaypoints: true,
   ifrFixes: false,

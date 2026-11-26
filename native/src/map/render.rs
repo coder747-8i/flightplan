@@ -236,11 +236,19 @@ pub fn render(inp: &Inputs, look: &Look) -> Pixmap {
                     }
                 }
             }
-            if let Some(l) = src.data.layer("boundary") {
-                let w = zw(z, &[(3.0, 0.6), (10.0, 1.4)]);
-                for f in l.features.iter().filter(|f| f.num("admin_level") <= 4.0 && f.num("maritime") != 1.0) {
+        }
+        if let Some(l) = src.data.layer("boundary") {
+            let state = look.layers.on(Group::StateBorders);
+            let country = look.layers.on(Group::CountryBorders);
+            for f in l.features.iter().filter(|f| f.num("maritime") != 1.0) {
+                let level = f.num("admin_level");
+                if level == 2.0 && country {
                     if let Some(path) = path_of(f, false) {
-                        cv.stroke(&path, ts(l.extent), p.border.alpha(0.6), w, Some(&[3.0, 2.0]), false);
+                        cv.stroke(&path, ts(l.extent), p.border.alpha(0.85), zw(z, &[(2.0, 0.9), (10.0, 2.2)]), None, false);
+                    }
+                } else if level == 4.0 && state && z >= 3.0 && f.num("disputed") != 1.0 {
+                    if let Some(path) = path_of(f, false) {
+                        cv.stroke(&path, ts(l.extent), p.border.alpha(0.6), zw(z, &[(3.0, 0.6), (10.0, 1.4)]), Some(&[3.0, 2.0]), false);
                     }
                 }
             }
@@ -268,6 +276,24 @@ pub fn render(inp: &Inputs, look: &Look) -> Pixmap {
                 if on {
                     if let Some(path) = path_of(f, false) {
                         cv.stroke(&path, ts, color.alpha(op), w, None, false);
+                    }
+                }
+            }
+        }
+        if z >= 12.0 && look.layers.on(Group::Taxiways) {
+            if let Some(base) = &inp.base {
+                if let Some(l) = base.data.layer("aeroway") {
+                    let ts = transform_for(base, inp.z, inp.x, inp.y, l.extent, size as f32);
+                    for f in l.features.iter().filter(|f| f.kind == GeomType::Polygon && f.str("class") == "apron") {
+                        if let Some(path) = path_of(f, true) {
+                            cv.fill(&path, ts, p.apron.alpha(lin(z, &[(12.0, 0.4), (15.0, 0.7)])));
+                        }
+                    }
+                    let w = zw(z, &[(12.0, 0.6), (14.0, 2.0), (16.0, 6.0), (18.0, 14.0)]);
+                    for f in l.features.iter().filter(|f| f.kind != GeomType::Polygon && f.str("class") == "taxiway") {
+                        if let Some(path) = path_of(f, false) {
+                            cv.stroke(&path, ts, p.taxiway, w, None, false);
+                        }
                     }
                 }
             }

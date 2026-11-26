@@ -31,6 +31,8 @@ export interface Palette {
   airway: string
   runway: string
   runwaySoft: string
+  taxiway: string
+  apron: string
   symbolHalo: string
   route: string
 }
@@ -76,6 +78,8 @@ export const DAY: Palette = {
   airway: '#6f8fbf',
   runway: '#4b4b4b',
   runwaySoft: '#8a7a5c',
+  taxiway: '#7d7480',
+  apron: '#c9c2cc',
   symbolHalo: '#ffffff',
   route: '#d4148c',
 }
@@ -118,6 +122,8 @@ export const NIGHT: Palette = {
   airway: '#5a77a3',
   runway: '#c9c9c9',
   runwaySoft: '#9c8d6e',
+  taxiway: '#8f889a',
+  apron: '#3a3646',
   symbolHalo: '#151a21',
   route: '#ff3fb4',
 }

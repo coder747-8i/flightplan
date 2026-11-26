@@ -56,6 +56,8 @@ pub struct Palette {
     pub airway: Rgba,
     pub runway: Rgba,
     pub runway_soft: Rgba,
+    pub taxiway: Rgba,
+    pub apron: Rgba,
     pub symbol_halo: Rgba,
     pub route: Rgba,
 }
@@ -102,6 +104,8 @@ pub fn day() -> Palette {
         airway: hex(0x6f8fbf),
         runway: hex(0x4b4b4b),
         runway_soft: hex(0x8a7a5c),
+        taxiway: hex(0x7d7480),
+        apron: hex(0xc9c2cc),
         symbol_halo: hex(0xffffff),
         route: hex(0xd4148c),
     }
@@ -139,6 +143,8 @@ pub fn night() -> Palette {
         airway: hex(0x5a77a3),
         runway: hex(0xc9c9c9),
         runway_soft: hex(0x9c8d6e),
+        taxiway: hex(0x8f889a),
+        apron: hex(0x3a3646),
         symbol_halo: hex(0x151a21),
         route: hex(0xff3fb4),
     }
@@ -179,6 +185,8 @@ impl Palette {
 pub enum Group {
     Terrain,
     Basemap,
+    CountryBorders,
+    StateBorders,
     ClassB,
     ClassC,
     ClassD,
@@ -193,6 +201,7 @@ pub enum Group {
     AirportsPrivate,
     Heliports,
     Runways,
+    Taxiways,
     Navaids,
     VfrWaypoints,
     IfrFixes,
@@ -214,7 +223,7 @@ impl Default for Layers {
     fn default() -> Self {
         use Group::*;
         Layers(
-            [Terrain, Basemap, ClassB, ClassC, ClassD, ClassE, ClassEhigh, ModeC, Restricted, Moa, WarningAlert, AirspaceLabels, AirportsPublic, AirportsPrivate, Heliports, Runways, Navaids, VfrWaypoints, IfrFixes, AirwaysLow, AirwaysHigh, Obstacles]
+            [Terrain, Basemap, CountryBorders, StateBorders, ClassB, ClassC, ClassD, ClassE, ClassEhigh, ModeC, Restricted, Moa, WarningAlert, AirspaceLabels, AirportsPublic, AirportsPrivate, Heliports, Runways, Taxiways, Navaids, VfrWaypoints, IfrFixes, AirwaysLow, AirwaysHigh, Obstacles]
                 .into_iter()
                 .map(|g| (g, g.default_on()))
                 .collect(),

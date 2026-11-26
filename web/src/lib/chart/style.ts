@@ -10,7 +10,9 @@ const FONT_ITALIC = ['Noto Sans Italic']
 // Layer groups the user can toggle. Each id maps to the style layers it controls.
 export const LAYER_GROUPS = {
   terrain: ['relief', 'hillshade'],
-  basemap: ['urban', 'roads-minor', 'roads-major', 'boundaries', 'place-city', 'place-town', 'water-label'],
+  basemap: ['urban', 'roads-minor', 'roads-major', 'place-city', 'place-town', 'water-label'],
+  countryBorders: ['border-country'],
+  stateBorders: ['border-state'],
   classB: ['as-B-fill', 'as-B-line'],
   classC: ['as-C-fill', 'as-C-line'],
   classD: ['as-D-line'],
@@ -26,6 +28,7 @@ export const LAYER_GROUPS = {
   airportsPrivate: ['apt-private', 'apt-private-label'],
   heliports: ['apt-heli'],
   runways: ['runways-soft', 'runways-hard'],
+  taxiways: ['taxi-apron', 'taxi-line', 'taxi-label'],
   navaids: ['nav-rose', 'nav-symbol', 'nav-label'],
   vfrWaypoints: ['fix-vfr', 'fix-vfr-label'],
   ifrFixes: ['fix-ifr', 'fix-ifr-label'],
@@ -118,9 +121,14 @@ export function buildStyle(p: Palette): StyleSpecification {
       paint: { 'line-color': p.roadMajor, 'line-width': zoomWidth([[6, 0.6], [12, 2.2]]) },
     },
     {
-      id: 'boundaries', type: 'line', source: 'base', 'source-layer': 'boundary',
-      filter: ['all', ['<=', ['get', 'admin_level'], 4], ['!=', ['get', 'maritime'], 1]],
+      id: 'border-state', type: 'line', source: 'base', 'source-layer': 'boundary', minzoom: 3,
+      filter: ['all', ['==', ['get', 'admin_level'], 4], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]],
       paint: { 'line-color': p.border, 'line-width': zoomWidth([[3, 0.6], [10, 1.4]]), 'line-dasharray': [3, 2], 'line-opacity': 0.6 },
+    },
+    {
+      id: 'border-country', type: 'line', source: 'base', 'source-layer': 'boundary',
+      filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]],
+      paint: { 'line-color': p.border, 'line-width': zoomWidth([[2, 0.9], [10, 2.2]]), 'line-opacity': 0.85 },
     },
 
     // ---- airspace -----------------------------------------------------------
@@ -209,6 +217,24 @@ export function buildStyle(p: Palette): StyleSpecification {
       id: 'awy-high', type: 'line', source: 'aero', 'source-layer': 'airways', layout: { visibility: 'none' },
       filter: ['==', ['get', 'level'], 'high'],
       paint: { 'line-color': p.military, 'line-width': zoomWidth([[6, 0.7], [12, 1.6]]), 'line-opacity': 0.5 },
+    },
+    // taxiways and aprons come from OpenStreetMap's aeroway data in the basemap, so they appear as you zoom in
+    {
+      id: 'taxi-apron', type: 'fill', source: 'base', 'source-layer': 'aeroway', minzoom: 12,
+      filter: ['==', ['get', 'class'], 'apron'],
+      paint: { 'fill-color': p.apron, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.4, 15, 0.7] },
+    },
+    {
+      id: 'taxi-line', type: 'line', source: 'base', 'source-layer': 'aeroway', minzoom: 12,
+      filter: ['==', ['get', 'class'], 'taxiway'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': p.taxiway, 'line-width': zoomWidth([[12, 0.6], [14, 2], [16, 6], [18, 14]]) },
+    },
+    {
+      id: 'taxi-label', type: 'symbol', source: 'base', 'source-layer': 'aeroway', minzoom: 14.5,
+      filter: ['all', ['==', ['get', 'class'], 'taxiway'], ['has', 'ref']],
+      layout: { 'symbol-placement': 'line', 'text-field': ['get', 'ref'], 'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 14.5, 10, 18, 14], 'symbol-spacing': 250 },
+      paint: { 'text-color': p.label, 'text-halo-color': p.labelHalo, 'text-halo-width': 1.5 },
     },
     {
       id: 'runways-soft', type: 'line', source: 'aero', 'source-layer': 'runways', minzoom: 11,

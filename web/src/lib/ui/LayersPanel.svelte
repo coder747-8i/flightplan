@@ -31,6 +31,7 @@
         { key: 'airportsPrivate', label: 'Private', swatch: (p) => p.nontowered },
         { key: 'heliports', label: 'Heliports' },
         { key: 'runways', label: 'Runway diagrams', hint: 'Zoomed in' },
+        { key: 'taxiways', label: 'Taxiways & aprons', hint: 'Zoom in on an airport' },
       ],
     },
     {
@@ -48,14 +49,16 @@
       items: [
         { key: 'terrain', label: 'Terrain relief' },
         { key: 'obstacles', label: 'Obstacles', hint: '200 ft AGL and taller' },
-        { key: 'basemap', label: 'Roads, cities & borders' },
+        { key: 'basemap', label: 'Roads & cities' },
+        { key: 'countryBorders', label: 'Country borders' },
+        { key: 'stateBorders', label: 'State borders' },
       ],
     },
   ]
 
   const presets: { label: string; on: LayerGroup[] }[] = [
-    { label: 'VFR', on: ['terrain', 'basemap', 'classB', 'classC', 'classD', 'classE', 'restricted', 'moa', 'warningAlert', 'airspaceLabels', 'airportsPublic', 'airportsPrivate', 'runways', 'navaids', 'vfrWaypoints', 'obstacles'] },
-    { label: 'IFR low', on: ['terrain', 'classB', 'classC', 'classD', 'restricted', 'moa', 'warningAlert', 'airportsPublic', 'runways', 'navaids', 'ifrFixes', 'airwaysLow'] },
+    { label: 'VFR', on: ['terrain', 'basemap', 'classB', 'classC', 'classD', 'classE', 'restricted', 'moa', 'warningAlert', 'airspaceLabels', 'airportsPublic', 'airportsPrivate', 'runways', 'taxiways', 'countryBorders', 'stateBorders', 'navaids', 'vfrWaypoints', 'obstacles'] },
+    { label: 'IFR low', on: ['terrain', 'classB', 'classC', 'classD', 'restricted', 'moa', 'warningAlert', 'airportsPublic', 'runways', 'taxiways', 'navaids', 'ifrFixes', 'airwaysLow'] },
     { label: 'Minimal', on: ['terrain', 'classB', 'classC', 'classD', 'restricted', 'airportsPublic'] },
   ]
 

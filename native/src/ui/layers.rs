@@ -12,8 +12,8 @@ pub fn panel(app: &mut App, ctx: &egui::Context) {
         ui.horizontal(|ui| {
             use Group::*;
             let presets: [(&str, &[Group]); 3] = [
-                ("VFR", &[Terrain, Basemap, ClassB, ClassC, ClassD, ClassE, Restricted, Moa, WarningAlert, AirspaceLabels, AirportsPublic, AirportsPrivate, Runways, Navaids, VfrWaypoints, Obstacles]),
-                ("IFR low", &[Terrain, ClassB, ClassC, ClassD, Restricted, Moa, WarningAlert, AirportsPublic, Runways, Navaids, IfrFixes, AirwaysLow]),
+                ("VFR", &[Terrain, Basemap, ClassB, ClassC, ClassD, ClassE, Restricted, Moa, WarningAlert, AirspaceLabels, AirportsPublic, AirportsPrivate, Runways, Taxiways, CountryBorders, StateBorders, Navaids, VfrWaypoints, Obstacles]),
+                ("IFR low", &[Terrain, ClassB, ClassC, ClassD, Restricted, Moa, WarningAlert, AirportsPublic, Runways, Taxiways, Navaids, IfrFixes, AirwaysLow]),
                 ("Minimal", &[Terrain, ClassB, ClassC, ClassD, Restricted, AirportsPublic]),
             ];
             for (label, on) in presets {
@@ -48,6 +48,7 @@ pub fn panel(app: &mut App, ctx: &egui::Context) {
                     (Group::AirportsPrivate, "Private", "", Some(p.nontowered.egui())),
                     (Group::Heliports, "Heliports", "", None),
                     (Group::Runways, "Runway diagrams", "Zoomed in", None),
+                    (Group::Taxiways, "Taxiways & aprons", "Zoom in on an airport", None),
                 ],
             ),
             (
@@ -62,7 +63,7 @@ pub fn panel(app: &mut App, ctx: &egui::Context) {
             ),
             (
                 "Map",
-                vec![(Group::Terrain, "Terrain relief", "", None), (Group::Obstacles, "Obstacles", "200 ft AGL and taller", None), (Group::Basemap, "Roads, cities & borders", "", None)],
+                vec![(Group::Terrain, "Terrain relief", "", None), (Group::Obstacles, "Obstacles", "200 ft AGL and taller", None), (Group::Basemap, "Roads & cities", "", None), (Group::CountryBorders, "Country borders", "", None), (Group::StateBorders, "State borders", "", None)],
             ),
         ];
         for (title, items) in groups {
