@@ -9,6 +9,7 @@
   import { app, type PointItem } from '../stores/app.svelte'
   import { registerIcons } from './icons'
   import { DAY, NIGHT } from './palette'
+  import { KIND_NAME } from './airspaceInfo'
   import { AIRSPACE_FILTERS, LAYER_GROUPS, altitudeFilter, buildStyle, type LayerGroup } from './style'
   import { mapRef } from './mapRef'
   import { wx } from '../wx/WeatherLayer.svelte'
@@ -38,11 +39,6 @@
     }
   }
 
-  const KIND_NAME: Record<string, string> = {
-    B: 'Class B', C: 'Class C', D: 'Class D', E2: 'Class E surface', E3: 'Class E extension', E4: 'Class E extension',
-    E5: 'Class E', E6: 'Class E (en route)', MODEC: 'Mode C veil', R: 'Restricted', P: 'Prohibited', W: 'Warning', A: 'Alert', MOA: 'MOA',
-  }
-
   function describe(features: MapGeoJSONFeature[]): PointItem[] {
     const p = palette()
     const seen = new Set<string>()
@@ -53,7 +49,7 @@
       if (f.sourceLayer === 'airspace') {
         const kind = pr.kind as string
         const color = ['B', 'D', 'R', 'P', 'W'].includes(kind) ? p.classB : p.classC
-        item = { type: 'airspace', title: pr.name || KIND_NAME[kind], subtitle: `${KIND_NAME[kind]} · ${pr.range}${pr.times ? ' · ' + pr.times : ''}`, color }
+        item = { type: 'airspace', title: pr.name || KIND_NAME[kind], subtitle: `${KIND_NAME[kind]} · ${pr.range}${pr.times ? ' · ' + pr.times : ''}`, color, airspace: pr }
       } else if (f.sourceLayer === 'airports') {
         item = { type: 'airport', id: pr.id, title: `${pr.icao || pr.id} · ${pr.name}`, subtitle: `Elev ${pr.elev} ft${pr.ctaf ? ' · CTAF ' + pr.ctaf : ''}`, color: pr.twr ? p.towered : p.nontowered }
       } else if (f.sourceLayer === 'navaids') {

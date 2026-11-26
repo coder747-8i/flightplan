@@ -83,6 +83,8 @@ export interface PointItem {
   subtitle: string
   color?: string
   id?: string
+  /** the airspace tile feature's properties, for the rundown */
+  airspace?: Record<string, any>
   /** coded text to render decoded (METAR, PIREP, SIGMET ...) */
   decode?: { kind: 'metar' | 'taf' | 'pirep' | 'sigmet' | 'gairmet' | 'remark'; raw?: string; data?: any }
 }

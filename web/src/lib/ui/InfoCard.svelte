@@ -11,6 +11,7 @@
   import FboList from './FboList.svelte'
   import WxText from '../wx/WxText.svelte'
   import { expand } from '../wx/decode'
+  import { rundown } from '../chart/airspaceInfo'
 
   let tab = $state<'info' | 'runways' | 'freqs' | 'wx' | 'fbo' | 'notams'>('info')
   let notams = $state<{ items: Notam[]; errors: string[] } | null>(null)
@@ -21,6 +22,12 @@
   let taf = $state<any>(null)
 
   const sel = $derived(app.selection)
+  // which airspace row is open; a lone airspace opens by itself
+  let openRow = $state(-1)
+  $effect(() => {
+    const s = app.selection
+    openRow = s?.kind === 'point' && s.items.length === 1 && s.items[0].airspace ? 0 : -1
+  })
 
   $effect(() => {
     const s = app.selection
@@ -261,8 +268,9 @@
         <button class="btn ghost icon" onclick={close} aria-label="Close"><X size={16} /></button>
       </header>
       <div class="content scroll">
-        {#each sel.items as it}
-          <button class="item" disabled={it.type !== 'airport'} onclick={() => it.id && (app.selection = { kind: 'airport', id: it.id })}>
+        {#each sel.items as it, i}
+          <button class="item" disabled={it.type !== 'airport' && !it.airspace} aria-expanded={it.airspace ? openRow === i : undefined}
+            onclick={() => (it.airspace ? (openRow = openRow === i ? -1 : i) : it.id && (app.selection = { kind: 'airport', id: it.id }))}>
             <span class="bar" style:background={it.color}></span>
             <span>
               <b>{it.title}</b>
@@ -270,6 +278,21 @@
               {#if it.decode}<WxText kind={it.decode.kind} raw={it.decode.raw} data={it.decode.data} compact />{/if}
             </span>
           </button>
+          {#if it.airspace && openRow === i}
+            {@const r = rundown(it.airspace)}
+            <div class="rundown">
+              {#if r.summary}<p>{r.summary}</p>{/if}
+              <dl>
+                {#each r.facts as [k, v]}<dt>{k}</dt><dd>{v}</dd>{/each}
+              </dl>
+              {#if r.rules.length}
+                <div class="rules-title">Rules for this airspace</div>
+                <ul>{#each r.rules as rule}<li>{rule}</li>{/each}</ul>
+              {/if}
+              {#if r.remarks}<div class="rules-title">Remarks</div><p class="faint">{r.remarks}</p>{/if}
+              <p class="faint fine">A summary for planning. Check 14 CFR 91, the AIM and current NOTAMs.</p>
+            </div>
+          {/if}
         {/each}
       </div>
     {/if}
@@ -497,4 +520,19 @@
       max-height: 60vh;
     }
   }
+  .rundown {
+    margin: -2px 0 8px 14px;
+    padding: 8px 10px;
+    border-left: 2px solid var(--line, rgba(128, 128, 128, 0.35));
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .rundown p { margin: 0 0 8px; }
+  .rundown dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 8px; }
+  .rundown dt { opacity: 0.65; }
+  .rundown dd { margin: 0; font-weight: 600; }
+  .rundown ul { margin: 0 0 8px; padding-left: 18px; }
+  .rundown li { margin-bottom: 3px; }
+  .rules-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.65; margin-bottom: 4px; }
+  .fine { font-size: 11px; margin: 4px 0 0; }
 </style>
