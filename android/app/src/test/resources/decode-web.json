@@ -1,0 +1,87 @@
+{
+ "m": [
+  [
+   "KSDL, observed day 13 at 22:53 UTC",
+   "Wind from 040° at 6 kt",
+   "Visibility 10 miles",
+   "Sky clear",
+   "Temperature 59°F, dew point 1°F (spread 58°F)",
+   "Altimeter 30.13 inHg",
+   "Remark: Automated station with precipitation sensor",
+   "Remark: Sea-level pressure 30.11 inHg",
+   "Remark: Exact temperature 59.0°F, dew point 1.9°F"
+  ],
+  [
+   "Special (unscheduled) report",
+   "KPRC, observed day 13 at 18:56 UTC",
+   "Fully automated report",
+   "Wind from 240° at 18 kt, gusting 29 kt",
+   "Visibility 1 1/2 miles",
+   "Thunderstorm with light rain",
+   "Mist",
+   "Broken clouds at 800 ft (cumulonimbus)",
+   "Overcast at 1,500 ft",
+   "Temperature 46°F, dew point 45°F (spread 2°F)",
+   "Altimeter 29.82 inHg",
+   "Remark: Automated station with precipitation sensor",
+   "Remark: Peak wind 250° at 35 kt at 18:40",
+   "Remark: Wind shift at 1832",
+   "Remark: Lightning distant northwest",
+   "Remark: Thunderstorm began :45",
+   "Remark: Rain began :20, ended :50",
+   "Remark: Precipitation last hour 0.12 in",
+   "Remark: Station needs maintenance"
+  ],
+  [
+   "KNYL, observed day 13 at 22:56 UTC",
+   "Wind variable direction at 3 kt",
+   "Visibility 1/4 miles",
+   "Runway 03 visual range 1,200–2,400 ft",
+   "Fog",
+   "Sky obscured, vertical visibility 200 ft",
+   "Temperature 30°F, dew point 30°F (spread 0°F)",
+   "Altimeter 30.01 inHg",
+   "Remark: Automated station with precipitation sensor",
+   "Remark: Ceiling varying 100 ft to 400 ft",
+   "Remark: Visibility 1/8 to 1/2 miles",
+   "Remark: Pressure falling rapidly",
+   "Remark: Pressure rising 0.04 inHg in the last 3 h",
+   "Remark: Highest temperature last 6 h 72°F",
+   "Remark: Lowest temperature last 6 h 22°F"
+  ]
+ ],
+ "t": [
+  {
+   "title": "KPHX: day 14 00:00 to day 15 06:00 UTC",
+   "lines": [
+    "Wind from 240° at 8 kt",
+    "Visibility more than 6 miles",
+    "Scattered clouds at 10,000 ft"
+   ]
+  },
+  {
+   "title": "From day 14 at 06:00 UTC",
+   "lines": [
+    "Wind variable direction at 3 kt",
+    "Visibility more than 6 miles",
+    "Sky clear"
+   ]
+  },
+  {
+   "title": "Temporarily, day 14 18:00 to day 14 22:00 UTC",
+   "lines": [
+    "Visibility 3 miles",
+    "Blowing dust"
+   ]
+  },
+  {
+   "title": "30% chance, day 15 00:00 to day 15 04:00 UTC",
+   "lines": [
+    "Light showers of rain",
+    "Broken clouds at 5,000 ft (cumulonimbus)",
+    "Low-level wind shear at 2,000 ft: wind 220° at 35 kt"
+   ]
+  }
+ ],
+ "r": "Runway 21 closed after hours except prior permission required; self-service fuel available 24 hours. deer & birds in the vicinity of airport"
+}

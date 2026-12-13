@@ -1,0 +1,423 @@
+package io.github.coder747_8i.flightplan.map
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import io.github.coder747_8i.flightplan.FlightModel
+import io.github.coder747_8i.flightplan.Situation
+import io.github.coder747_8i.flightplan.data.Prefs
+import io.github.coder747_8i.flightplan.data.TrafficOptions
+import io.github.coder747_8i.flightplan.nav.Geo
+import io.github.coder747_8i.flightplan.traffic.Threat
+import io.github.coder747_8i.flightplan.traffic.TrafficLogic
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.module.http.HttpRequestUtil
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory as PF
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+
+private const val SRC_ROUTE = "fp-route"
+private const val SRC_POINTS = "fp-route-points"
+private const val SRC_OWN = "fp-own"
+private const val SRC_TRACK = "fp-track"
+private const val SRC_TFC = "fp-traffic"
+private const val SRC_MEASURE = "fp-measure"
+private const val SRC_MEASURE_LBL = "fp-measure-labels"
+
+/** Airspace shading: the wide translucent bands and fills. Off by default; outlines stay. */
+private val SHADING = listOf("as-B-fill", "as-C-fill", "as-r-fill", "as-r-hatch", "as-moa-fill", "as-wa-fill")
+/**
+ * Airspace altitudes always show with their airspace (owner's request: you must be able to tell
+ * whether you're in or out). Each label layer follows the class it labels, not a separate
+ * toggle, and appears from further out than on the web.
+ */
+private val LABEL_FOLLOWS = mapOf(
+    "as-labels-bc" to listOf("classB", "classC"), "as-labels-d" to listOf("classD"), "as-labels-e" to listOf("classE"),
+    "as-labels-r" to listOf("restricted"), "as-labels-moa" to listOf("moa"), "as-labels-wa" to listOf("warningAlert"),
+    "as-e-floor" to listOf("classE"), "as-e-sfc" to listOf("classE"),
+)
+private val LABEL_MINZOOM = mapOf("as-labels-bc" to 6f, "as-labels-r" to 6f, "as-labels-moa" to 6f, "as-labels-wa" to 6f, "as-labels-d" to 7f, "as-labels-e" to 7.5f)
+
+/** Class E floor vignettes: drawn as thin lines when shading is off, so the boundary stays */
+private val VIGNETTES = listOf("as-E5-fade", "as-E5-msl")
+
+/** Which style layers each layer group drives (web/src/lib/chart/style.ts LAYER_GROUPS). */
+private fun layerGroups(ctx: Context): Map<String, List<String>> =
+    Json.parseToJsonElement(ctx.assets.open("layer-groups.json").bufferedReader().readText()).jsonObject
+        .mapValues { (_, v) -> v.jsonArray.map { it.jsonPrimitive.content } }
+
+private fun styleJson(ctx: Context, base: String, night: Boolean, origin: String): String =
+    ctx.assets.open("${if (base == "garmin") "garmin" else "style"}-${if (night) "night" else "day"}.json").bufferedReader().readText()
+        .replace("FP_SERVER_ORIGIN", origin)
+
+/** The moving map. Lives as long as the screen; the model drives everything on it. */
+@Composable
+fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val night by model.night.collectAsState()
+    val layers by model.layers.collectAsState()
+    val declutter by model.declutter.collectAsState()
+    val sit by model.situation.collectAsState()
+    val follow by model.follow.collectAsState()
+    val trackUp by model.trackUp.collectAsState()
+    val tOpts by model.trafficOptions.collectAsState()
+    val baseMap by model.baseMap.collectAsState()
+    val shading by model.shading.collectAsState()
+    val measure by model.measure.collectAsState()
+    val home by model.homeBase.collectAsState()
+
+    val holder = remember { MapHolder() }
+    val mapView = remember {
+        MapLibre.getInstance(ctx)
+        // tiles come from the user's server and need the session cookie
+        HttpRequestUtil.setOkHttpClient(model.server.http)
+        MapView(ctx).also { it.onCreate(null) }
+    }
+    val groups = remember { layerGroups(ctx) }
+
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(obs)
+        mapView.getMapAsync { map ->
+            holder.map = map
+            // the orientation button shows north; the corners belong to the outlined controls
+            map.uiSettings.isCompassEnabled = false
+            map.uiSettings.isAttributionEnabled = true
+            map.uiSettings.attributionGravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
+            map.uiSettings.setAttributionMargins(0, 0, 12, 12)
+            map.uiSettings.isLogoEnabled = false
+            map.uiSettings.isRotateGesturesEnabled = true
+            map.uiSettings.isTiltGesturesEnabled = false
+            map.cameraPosition = CameraPosition.Builder().target(LatLng(39.5, -98.35)).zoom(4.0).build()
+            map.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) model.follow.value = false
+            }
+            map.addOnMapClickListener { ll ->
+                if (model.measure.value != null) {
+                    model.addMeasurePoint(ll.latitude, ll.longitude)
+                    return@addOnMapClickListener true
+                }
+                val pt = map.projection.toScreenLocation(ll)
+                val box = android.graphics.RectF(pt.x - 30, pt.y - 30, pt.x + 30, pt.y + 30)
+                val f = map.queryRenderedFeatures(box, "apt-public", "apt-private", "apt-heli").firstOrNull()
+                val id = f?.getStringProperty("icao")?.takeIf { it.isNotEmpty() } ?: f?.getStringProperty("id")
+                val apt = id?.let { model.airports.value?.find(it) }
+                model.selectedAirport.value = apt
+                apt != null
+            }
+            holder.ready.value = true
+        }
+        onDispose {
+            lifecycle.removeObserver(obs)
+            mapView.onDestroy()
+        }
+    }
+
+    val ready by holder.ready
+    // (re)load the style when the theme or server changes
+    LaunchedEffect(ready, night, baseMap, model.server.origin, shading, home) {
+        val map = holder.map ?: return@LaunchedEffect
+        holder.style = null
+        map.setStyle(Style.Builder().fromJson(styleJson(ctx, baseMap, night, model.server.origin))) { style ->
+            val pal = Palette.load(ctx, night)
+            Icons(ctx.resources.displayMetrics.density, ctx.resources.displayMetrics.densityDpi).register(style, pal)
+            addOverlays(style, pal, phoneTweaks = baseMap != "web")
+            homeBaseAsPublic(style, home)
+            holder.style = style
+            holder.styleRev.value++
+        }
+    }
+
+    val styleRev by holder.styleRev
+    LaunchedEffect(styleRev, layers, declutter, shading, baseMap) {
+        val style = holder.style ?: return@LaunchedEffect
+        val hidden = Prefs.hiddenBy(declutter)
+        // a style layer listed in several groups shows only when all of them are on
+        val on = HashMap<String, Boolean>()
+        for ((g, ids) in groups) for (id in ids) on[id] = (on[id] ?: true) && (layers[g] ?: true) && g !in hidden
+        for ((id, v) in on) style.getLayer(id)?.setProperties(PF.visibility(if (v) Property.VISIBLE else Property.NONE))
+        val web = baseMap == "web"
+        if (!web) for ((id, classes) in LABEL_FOLLOWS) {
+            val show = classes.any { (layers[it] ?: true) && it !in hidden }
+            style.getLayer(id)?.setProperties(PF.visibility(if (show) Property.VISIBLE else Property.NONE))
+        }
+        if (!shading) {
+            for (id in SHADING) style.getLayer(id)?.setProperties(PF.visibility(Property.NONE))
+            for (id in VIGNETTES) style.getLayer(id)?.setProperties(
+                PF.lineWidth(1.3f), PF.lineBlur(0f), PF.lineOffset(0f), PF.lineOpacity(0.7f), PF.lineDasharray(arrayOf(5f, 3f)),
+            )
+        }
+        // DCLTR-3 leaves only the flight plan: water and labels off too
+        for (id in listOf("water", "waterway", "water-label")) style.getLayer(id)?.setProperties(PF.visibility(if (declutter >= 3) Property.NONE else Property.VISIBLE))
+    }
+
+    LaunchedEffect(styleRev, sit.routeRev) {
+        val style = holder.style ?: return@LaunchedEffect
+        drawRoute(style, model)
+    }
+
+    LaunchedEffect(styleRev, sit, tOpts) {
+        val style = holder.style ?: return@LaunchedEffect
+        drawOwnAndTraffic(style, sit, tOpts)
+    }
+
+    LaunchedEffect(styleRev, measure, sit.own?.gsKt) {
+        val style = holder.style ?: return@LaunchedEffect
+        drawMeasure(style, measure.orEmpty(), sit.own?.gsKt)
+    }
+
+    LaunchedEffect(sit.own, follow, trackUp, ready) {
+        val map = holder.map ?: return@LaunchedEffect
+        val o = sit.own ?: return@LaunchedEffect
+        if (!follow) return@LaunchedEffect
+        val h = mapView.height.toDouble()
+        val first = !holder.centered
+        holder.centered = true
+        val pos = CameraPosition.Builder()
+            .target(LatLng(o.lat, o.lon))
+            .bearing(if (trackUp) o.track else 0.0)
+            // track up: put the airplane low on the screen to see further ahead
+            .padding(0.0, if (trackUp) h * 0.35 else 0.0, 0.0, 0.0)
+            .apply { if (first) zoom(9.0) }
+            .build()
+        map.easeCamera(CameraUpdateFactory.newCameraPosition(pos), if (first) 1 else 450)
+    }
+
+    AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+private class MapHolder {
+    var map: MapLibreMap? = null
+    var style: Style? = null
+    var centered = false
+    val ready = mutableStateOf(false)
+    val styleRev = mutableStateOf(0)
+}
+
+/**
+ * The route, ownship, traffic and ruler on top of the chart. [phoneTweaks] adds the phone's
+ * airspace-label changes; the "web" base map leaves the web app's style exactly as it is.
+ */
+/** The home field is drawn with the public airports (every zoom), not the private ones (zoom 9+). */
+private fun homeBaseAsPublic(style: Style, home: String) {
+    if (home.isBlank()) return
+    val isHome = Expression.any(Expression.eq(Expression.get("id"), Expression.literal(home)), Expression.eq(Expression.get("icao"), Expression.literal(home)))
+    for (id in listOf("apt-public", "apt-public-label")) (style.getLayer(id) as? SymbolLayer)?.let { l ->
+        l.filter?.let { f -> l.setFilter(Expression.any(f, isHome)) }
+    }
+    for (id in listOf("apt-private", "apt-private-label")) (style.getLayer(id) as? SymbolLayer)?.let { l ->
+        l.filter?.let { f -> l.setFilter(Expression.all(f, Expression.not(isHome))) }
+    }
+}
+
+private fun addOverlays(style: Style, pal: Palette, phoneTweaks: Boolean) {
+    val magenta = pal.route
+    style.addSource(GeoJsonSource(SRC_ROUTE))
+    style.addSource(GeoJsonSource(SRC_POINTS))
+    style.addSource(GeoJsonSource(SRC_TRACK))
+    style.addSource(GeoJsonSource(SRC_OWN))
+    style.addSource(GeoJsonSource(SRC_TFC))
+    style.addSource(GeoJsonSource(SRC_MEASURE))
+    style.addSource(GeoJsonSource(SRC_MEASURE_LBL))
+    val isActive = Expression.eq(Expression.get("active"), Expression.literal(true))
+    style.addLayer(LineLayer("fp-route-casing", SRC_ROUTE).withProperties(
+        PF.lineColor("#ffffff"), PF.lineOpacity(0.9f), PF.lineCap(Property.LINE_CAP_ROUND), PF.lineJoin(Property.LINE_JOIN_ROUND),
+        PF.lineWidth(Expression.switchCase(isActive, Expression.literal(9f), Expression.literal(6f))),
+    ))
+    // every route line is magenta (owner's choice); the active leg is wider, flown legs fade
+    style.addLayer(LineLayer("fp-route-line", SRC_ROUTE).withProperties(
+        PF.lineColor(magenta), PF.lineCap(Property.LINE_CAP_ROUND), PF.lineJoin(Property.LINE_JOIN_ROUND),
+        PF.lineWidth(Expression.switchCase(isActive, Expression.literal(5.5f), Expression.literal(3.5f))),
+        PF.lineOpacity(Expression.switchCase(Expression.eq(Expression.get("done"), Expression.literal(true)), Expression.literal(0.45f), Expression.literal(1f))),
+    ))
+    style.addLayer(SymbolLayer("fp-route-points", SRC_POINTS).withProperties(
+        PF.iconImage("route-node"), PF.iconAllowOverlap(true), PF.iconIgnorePlacement(true),
+        PF.textField(Expression.get("id")), PF.textFont(arrayOf("Noto Sans Bold")), PF.textSize(13f),
+        PF.textColor(magenta), PF.textHaloColor("#ffffff"), PF.textHaloWidth(2f),
+        PF.textOffset(arrayOf(0f, -1.3f)), PF.textAnchor(Property.TEXT_ANCHOR_BOTTOM), PF.textAllowOverlap(true),
+    ))
+    // where we'll be in two minutes on the present track
+    style.addLayer(LineLayer("fp-track", SRC_TRACK).withProperties(
+        PF.lineColor(if (pal.name == "night") "#e6edf3" else "#1b2128"), PF.lineWidth(2f), PF.lineDasharray(arrayOf(2f, 1.5f)), PF.lineOpacity(0.85f),
+    ))
+    // the ruler: magenta like every line on the map, dashed so it isn't taken for the route
+    style.addLayer(LineLayer("fp-measure-casing", SRC_MEASURE).withProperties(PF.lineColor("#ffffff"), PF.lineWidth(6f), PF.lineOpacity(0.85f)))
+    style.addLayer(LineLayer("fp-measure", SRC_MEASURE).withProperties(
+        PF.lineColor(magenta), PF.lineWidth(3.5f), PF.lineDasharray(arrayOf(2f, 1.2f)), PF.lineCap(Property.LINE_CAP_ROUND),
+    ))
+    style.addLayer(SymbolLayer("fp-measure-labels", SRC_MEASURE_LBL).withProperties(
+        PF.textField(Expression.get("t")), PF.textFont(arrayOf("Noto Sans Bold")), PF.textSize(14f),
+        PF.textColor("#1b0b14"), PF.textHaloColor("#ffffff"), PF.textHaloWidth(2.5f),
+        PF.textAllowOverlap(true), PF.textIgnorePlacement(true), PF.textAnchor(Property.TEXT_ANCHOR_BOTTOM), PF.textOffset(arrayOf(0f, -0.6f)),
+        PF.iconImage("route-node"), PF.iconAllowOverlap(true), PF.iconIgnorePlacement(true),
+    ))
+    style.addLayer(SymbolLayer("fp-traffic", SRC_TFC).withProperties(
+        PF.iconImage(Expression.get("icon")), PF.iconRotate(Expression.get("rot")),
+        PF.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), PF.iconAllowOverlap(true), PF.iconIgnorePlacement(true),
+        PF.symbolSortKey(Expression.get("sort")),
+        PF.textField(Expression.get("tag")), PF.textFont(arrayOf("Noto Sans Bold")), PF.textSize(12.5f),
+        PF.textColor(Expression.get("color")), PF.textHaloColor("#0b0f14"), PF.textHaloWidth(2.2f),
+        PF.textOffset(arrayOf(0f, 1.5f)), PF.textAnchor(Property.TEXT_ANCHOR_TOP), PF.textAllowOverlap(true), PF.textIgnorePlacement(true),
+    ))
+    style.addLayer(SymbolLayer("fp-own", SRC_OWN).withProperties(
+        PF.iconImage("fp-ownship"), PF.iconRotate(Expression.get("rot")),
+        PF.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), PF.iconAllowOverlap(true), PF.iconIgnorePlacement(true),
+    ))
+    if (phoneTweaks) airspaceLabelTweaks(style)
+}
+
+/** The phone's airspace-label changes: altitudes from further out, plain two-line MOA labels, Class E floors. */
+private fun airspaceLabelTweaks(style: Style) {
+    for ((id, z) in LABEL_MINZOOM) style.getLayer(id)?.minZoom = z
+    // name and altitudes on two plain lines (the web's rich-text form can lose its second line here)
+    for (id in listOf("as-labels-r", "as-labels-moa", "as-labels-wa")) style.getLayer(id)?.setProperties(
+        PF.textField(Expression.concat(Expression.get("label"), Expression.literal("\n"), Expression.get("range"))),
+    )
+    // Class E with a floor above the ground (700 or 1,200 AGL) and surface Class E have no label of
+    // their own: name the floor along the edge so you can tell whether you're in or out
+    if (style.getLayer("as-labels-e") != null) {
+        style.addLayerAbove(
+            SymbolLayer("as-e-floor", "airspace").withSourceLayer("airspace").withFilter(
+                Expression.all(Expression.eq(Expression.get("kind"), Expression.literal("E5")), Expression.eq(Expression.get("lo_agl"), Expression.literal(1))),
+            ).withProperties(
+                PF.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE), PF.symbolSpacing(360f),
+                PF.textField(Expression.concat(Expression.literal("E "), Expression.toString(Expression.get("lo")), Expression.literal(" AGL"))),
+                PF.textFont(arrayOf("Noto Sans Bold")), PF.textSize(10f), PF.textColor("#a33a86"),
+                PF.textHaloColor("rgba(255,255,255,0.9)"), PF.textHaloWidth(1.5f), PF.textKeepUpright(true),
+            ).also { it.minZoom = 8f },
+            "as-labels-e",
+        )
+        style.addLayerAbove(
+            SymbolLayer("as-e-sfc", "airspace").withSourceLayer("airspace").withFilter(
+                Expression.any(
+                    Expression.eq(Expression.get("kind"), Expression.literal("E2")), Expression.eq(Expression.get("kind"), Expression.literal("E3")),
+                    Expression.eq(Expression.get("kind"), Expression.literal("E4")),
+                ),
+            ).withProperties(
+                PF.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE), PF.symbolSpacing(300f), PF.textField("E SFC"),
+                PF.textFont(arrayOf("Noto Sans Bold")), PF.textSize(10f), PF.textColor("#a33a86"),
+                PF.textHaloColor("rgba(255,255,255,0.9)"), PF.textHaloWidth(1.5f), PF.textKeepUpright(true),
+            ).also { it.minZoom = 8.5f },
+            "as-labels-e",
+        )
+    }
+}
+
+private fun drawRoute(style: Style, model: FlightModel) {
+    val nav = model.nav
+    val r = nav.route
+    val legs = mutableListOf<Feature>()
+    val from = nav.directFrom
+    for (i in 1 until r.size) {
+        if (from != null && i == nav.toIndex) continue // replaced by the direct leg below
+        val f = Feature.fromGeometry(LineString.fromLngLats(listOf(Point.fromLngLat(r[i - 1].lon, r[i - 1].lat), Point.fromLngLat(r[i].lon, r[i].lat))))
+        f.addBooleanProperty("active", i == nav.toIndex)
+        f.addBooleanProperty("done", i < nav.toIndex)
+        legs.add(f)
+    }
+    if (from != null && nav.to != null) {
+        val f = Feature.fromGeometry(LineString.fromLngLats(listOf(Point.fromLngLat(from.second, from.first), Point.fromLngLat(nav.to!!.lon, nav.to!!.lat))))
+        f.addBooleanProperty("active", true)
+        f.addBooleanProperty("done", false)
+        legs.add(f)
+    }
+    (style.getSource(SRC_ROUTE) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(legs))
+    val pts = r.map { w -> Feature.fromGeometry(Point.fromLngLat(w.lon, w.lat)).also { it.addStringProperty("id", w.id) } }
+    (style.getSource(SRC_POINTS) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(pts))
+}
+
+private fun drawOwnAndTraffic(style: Style, sit: Situation, opts: TrafficOptions) {
+    val o = sit.own
+    val own = if (o == null) emptyList() else listOf(Feature.fromGeometry(Point.fromLngLat(o.lon, o.lat)).also { it.addNumberProperty("rot", o.track) })
+    (style.getSource(SRC_OWN) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(own))
+    val track = if (o != null && o.gsKt >= 20) {
+        val (la, lo) = Geo.destination(o.lat, o.lon, o.track, o.gsKt * 2 / 60)
+        listOf(Feature.fromGeometry(LineString.fromLngLats(listOf(Point.fromLngLat(o.lon, o.lat), Point.fromLngLat(lo, la)))))
+    } else emptyList()
+    (style.getSource(SRC_TRACK) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(track))
+
+    val tfc = sit.traffic.map { p ->
+        val t = p.t
+        val kind = when {
+            !t.airborne -> "ground"
+            p.threat == Threat.ALERT -> "alert"
+            p.threat == Threat.PROXIMATE -> "prox"
+            else -> "other"
+        }
+        val lines = mutableListOf<String>()
+        val alt = buildString {
+            if (opts.relativeAltitude) p.relAltFt?.let { append(TrafficLogic.relTag(it)) }
+            else t.altFt?.let { append("FL" + (it / 100).toString().padStart(3, '0')) }
+            if (opts.trendArrow) t.vsFpm?.let { if (it >= 500) append("↑") else if (it <= -500) append("↓") }
+        }
+        if (alt.isNotEmpty()) lines.add(alt)
+        if (opts.callsign && t.callsign.isNotEmpty()) lines.add(t.callsign)
+        if (opts.speed && t.speedKt != null) lines.add("${t.speedKt} kt")
+        Feature.fromGeometry(Point.fromLngLat(t.lon, t.lat)).also {
+            it.addStringProperty("icon", "tfc-$kind" + if (t.trackValid) "" else "-novec")
+            it.addNumberProperty("rot", if (t.trackValid) t.track else 0.0)
+            it.addStringProperty("tag", lines.joinToString("\n"))
+            it.addStringProperty("color", when (kind) { "alert" -> "#ffb020"; "ground" -> "#9aa4ae"; else -> "#22d3ee" })
+            it.addNumberProperty("sort", when (kind) { "alert" -> 3; "prox" -> 2; else -> 1 })
+        }
+    }
+    (style.getSource(SRC_TFC) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(tfc))
+}
+
+/** Each leg of the ruler gets distance, true course and time at the present ground speed. */
+private fun drawMeasure(style: Style, pts: List<Pair<Double, Double>>, gs: Double?) {
+    val line = if (pts.size >= 2) listOf(Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.second, it.first) }))) else emptyList()
+    (style.getSource(SRC_MEASURE) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(line))
+    val labels = mutableListOf<Feature>()
+    var total = 0.0
+    pts.forEachIndexed { i, p ->
+        val f = Feature.fromGeometry(Point.fromLngLat(p.second, p.first))
+        if (i > 0) {
+            val a = pts[i - 1]
+            val d = Geo.distanceNm(a.first, a.second, p.first, p.second)
+            total += d
+            val crs = Geo.bearing(a.first, a.second, p.first, p.second)
+            val time = gs?.takeIf { it >= 20 }?.let { val m = (total / it * 60).toInt(); "  %d:%02d".format(m / 60, m % 60) } ?: ""
+            f.addStringProperty("t", "%s nm  %03d°T%s".format(if (total < 10) "%.1f".format(total) else "%.0f".format(total), crs.toInt() % 360, time))
+        } else f.addStringProperty("t", "")
+        labels.add(f)
+    }
+    (style.getSource(SRC_MEASURE_LBL) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(labels))
+}
