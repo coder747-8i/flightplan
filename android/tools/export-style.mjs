@@ -15,14 +15,22 @@ const tmp = join(tmpdir(), `fp-style-${process.pid}.mjs`)
 
 await build({
   stdin: {
-    contents: `export { buildStyle, LAYER_GROUPS } from './style.ts'\nexport { DAY, NIGHT } from './palette.ts'\n`,
+    contents: `export { buildStyle as buildBase, LAYER_GROUPS, AIRSPACE_FILTERS } from './style.ts'\nexport { DAY, NIGHT } from './palette.ts'\n`,
     resolveDir: web, loader: 'ts',
   },
   bundle: true, format: 'esm', platform: 'neutral', outfile: tmp, logLevel: 'error',
   external: ['maplibre-gl'],
   banner: { js: "globalThis.location = { origin: 'FP_SERVER_ORIGIN' };" },
 })
-const m = await import(pathToFileURL(tmp).href)
+const mod = await import(pathToFileURL(tmp).href)
+const m = { ...mod }
+// The web sets each airspace layer's filter after the style loads (MapView.svelte); put the same
+// filters in the style itself, or every airspace layer draws every kind of airspace.
+m.buildStyle = (pal) => {
+  const s = m.buildBase(pal)
+  for (const l of s.layers) if (m.AIRSPACE_FILTERS[l.id]) l.filter = m.AIRSPACE_FILTERS[l.id]
+  return s
+}
 
 // The Garmin-style base map (owner's request): no OpenStreetMap at all. Terrain tinted by
 // elevation in Garmin's greens, tans and browns, stronger relief, oceans from the elevation

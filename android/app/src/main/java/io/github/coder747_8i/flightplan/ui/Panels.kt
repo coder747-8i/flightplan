@@ -300,14 +300,15 @@ fun LayersPanel(model: FlightModel) {
         }
         Text(
             when (base) {
-                "web" -> "Exactly the web app's map: same colors and labels. Airspace shading below still applies."
+                "web" -> "Exactly the web app's map: the same airspace bands, shading, labels and colors."
                 "garmin" -> "Terrain colored by elevation, Garmin style. No street map underneath."
                 else -> "The web chart with the phone's changes: airspace altitudes from further out, Class E floor labels, shading optional."
             },
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
         )
         SectionTitle("Airspace")
-        ToggleRow("Airspace shading", shading, "Off: outlines only, no blue or magenta fill") { model.setShading(it) }
+        // the Web map is the web's map exactly, shading and all
+        if (base != "web") ToggleRow("Airspace shading", shading, "Off: outlines only, no blue or magenta fill (Chart and Garmin maps)") { model.setShading(it) }
         HomeBaseRow(model)
         SectionTitle("Declutter")
         Text(

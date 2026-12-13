@@ -178,7 +178,7 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
             val show = classes.any { (layers[it] ?: true) && it !in hidden }
             style.getLayer(id)?.setProperties(PF.visibility(if (show) Property.VISIBLE else Property.NONE))
         }
-        if (!shading) {
+        if (!shading && !web) {
             for (id in SHADING) style.getLayer(id)?.setProperties(PF.visibility(Property.NONE))
             for (id in VIGNETTES) style.getLayer(id)?.setProperties(
                 PF.lineWidth(1.3f), PF.lineBlur(0f), PF.lineOffset(0f), PF.lineOpacity(0.7f), PF.lineDasharray(arrayOf(5f, 3f)),
