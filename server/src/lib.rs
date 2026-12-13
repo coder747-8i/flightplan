@@ -10,6 +10,7 @@ pub mod geo;
 mod host;
 pub mod notam;
 pub mod plans;
+pub mod plates;
 pub mod proxy;
 pub mod settings;
 pub mod setup;
@@ -194,6 +195,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/obstacles", get(obstacles))
         .route("/elevation", get(elevation))
         .route("/fbo/{id}", get(fbo))
+        .route("/mobile/airports", get(mobile_airports))
         .merge(wx::routes())
         .merge(forecast::routes())
         .merge(notam::routes())
@@ -202,7 +204,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(host::routes())
         .merge(userstore::routes())
         .merge(auth::routes())
-        .merge(plans::routes());
+        .merge(plans::routes())
+        .merge(plates::routes());
 
     let web = state.cfg.web_dir.clone();
     Router::new()
@@ -306,6 +309,13 @@ async fn airport(State(s): S, Path(id): Path<String>) -> ApiResult<Response> {
         Some(v) => Json(v).into_response(),
         None => (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response(),
     })
+}
+
+/// All airports for the phone app's offline list (see `Db::airports_compact`), with the data
+/// cycle so the app knows when to refresh it.
+async fn mobile_airports(State(s): S) -> ApiResult<Json<Value>> {
+    let data = s.data()?;
+    Ok(Json(json!({"cycle": data.info.clone(), "airports": data.db.airports_compact()?})))
 }
 
 async fn fbo(State(s): S, Path(id): Path<String>) -> ApiResult<Response> {

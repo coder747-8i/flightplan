@@ -390,6 +390,32 @@ impl Db {
     }
 
     /// Airports near a point (for alternates, diversion, nearest).
+    /// Every airport in a compact form for the phone app, which keeps the list offline for
+    /// search and Nearest: [shown id, FAA id, name, city, state, lat, lon, elev, type, public,
+    /// towered, longest runway ft, hard surface, CTAF, fuel types].
+    pub fn airports_compact(&self) -> anyhow::Result<Vec<Value>> {
+        let conn = self.conn.lock();
+        let mut st = conn.prepare(
+            "SELECT a.id, a.icao, a.name, a.city, a.state, a.lat, a.lon, a.elev, a.type, a.use, a.towered, a.fuel,
+                    (SELECT max(len) FROM runway r WHERE r.site_no = a.site_no),
+                    (SELECT max(surface LIKE '%ASPH%' OR surface LIKE '%CONC%') FROM runway r WHERE r.site_no = a.site_no),
+                    (SELECT freq FROM freq f WHERE f.facility = a.id AND f.use LIKE '%CTAF%' LIMIT 1)
+             FROM airport a ORDER BY a.rank, a.id",
+        )?;
+        let rows = st.query_map([], |r| {
+            let icao = s(r, 1);
+            Ok(json!([
+                if icao.is_empty() { s(r, 0) } else { icao },
+                s(r, 0), s(r, 2), s(r, 3), s(r, 4),
+                r.get::<_, f64>(5)?, r.get::<_, f64>(6)?, r.get::<_, Option<f64>>(7)?.map(|e| e.round() as i64),
+                s(r, 8), s(r, 9) == "PU", r.get::<_, Option<i64>>(10)?.unwrap_or(0) == 1,
+                r.get::<_, Option<i64>>(12)?.unwrap_or(0), r.get::<_, Option<i64>>(13)?.unwrap_or(0) == 1,
+                r.get::<_, Option<String>>(14)?.unwrap_or_default(), s(r, 11),
+            ]))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
     pub fn airports_near(&self, lat: f64, lon: f64, radius_nm: f64, public_only: bool) -> anyhow::Result<Vec<(Place, f64)>> {
         let dlat = radius_nm / 60.0;
         let dlon = dlat / lat.to_radians().cos().max(0.1);
