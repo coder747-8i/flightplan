@@ -23,6 +23,8 @@ A US VFR/IFR flight planner. It comes as two front ends over one Rust core:
   `native/src/sync.rs` (Settings → Sync with a Flightplan server).
 - `pipeline/`: Python + tippecanoe that build the chart data pack from the FAA's 28-day cycle
   (`build_datapack.sh`, also embedded in the app as "Build on this computer").
+- `android/`: the cockpit app for a phone (Kotlin + Compose + MapLibre Native), read-only routes from
+  the server, Stratux GDL 90 traffic/GPS, Nearest, Direct-To. Spec: `android/SPEC.md`; build: `android/README.md`.
 - `tools/context-mcp/`: this context server.
 - `deploy/`: `build-package.sh` (compiles the server + tippecanoe for Debian 12 in Docker and
   packs one tarball), `proxmox/flightplan-lxc.sh` (run on a Proxmox host from the unpacked
