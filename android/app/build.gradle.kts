@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.coder747_8i.flightplan"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         // the S26 Ultra is arm64; x86_64 is for the emulator in android/docker
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
