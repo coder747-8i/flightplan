@@ -146,6 +146,24 @@ async fn index(s: &AppState) -> anyhow::Result<Arc<Index>> {
     Ok(idx)
 }
 
+/// Procedures for a batch of airports (each as shown id, FAA id), for a section download:
+/// the edition and, per airport that has any, its plates. Approaches (IAP) are left out when
+/// `iap` is false (a plane with no GPS has no use for most of them, and they are the bulk).
+pub async fn for_airports(s: &AppState, ids: &[(String, String)], iap: bool) -> anyhow::Result<(String, Vec<(String, Vec<Plate>)>)> {
+    let idx = index(s).await?;
+    let mut out = Vec::new();
+    for (shown, faa) in ids {
+        let found = idx.by_apt.get(&faa.to_ascii_uppercase()).or_else(|| idx.by_apt.get(&shown.to_ascii_uppercase()));
+        if let Some(p) = found {
+            let list: Vec<Plate> = p.iter().filter(|x| iap || x.code != "IAP").cloned().collect();
+            if !list.is_empty() {
+                out.push((shown.clone(), list));
+            }
+        }
+    }
+    Ok((idx.cycle.clone(), out))
+}
+
 async fn list(State(s): S, Path(apt): Path<String>) -> ApiResult<Json<Value>> {
     let idx = index(&s).await.map_err(|e| ApiError::status(StatusCode::BAD_GATEWAY, &format!("plates: {e}")))?;
     let plates = idx.by_apt.get(&apt.to_ascii_uppercase()).map(|p| p.as_ref().clone()).unwrap_or_default();

@@ -8,6 +8,7 @@ pub mod db;
 pub mod forecast;
 pub mod geo;
 mod host;
+pub mod mobile;
 pub mod notam;
 pub mod plans;
 pub mod plates;
@@ -205,7 +206,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(userstore::routes())
         .merge(auth::routes())
         .merge(plans::routes())
-        .merge(plates::routes());
+        .merge(plates::routes())
+        .merge(mobile::routes());
 
     let web = state.cfg.web_dir.clone();
     Router::new()
