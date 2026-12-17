@@ -45,6 +45,16 @@ class TracksTest {
         assertEquals(60_000L, p[1].timeMs - p[0].timeMs)
     }
 
+    @Test fun readsJsonLog() {
+        val (name, p) = Gpx.parseAny("""{"ID":0,"Name":"-12-16-2026","Locations":[{"ID":0,"Heading":267.1,"Timestamp":1797435050000,"Speed":10.0,"Altitude":100.0,"Latitude":32.59862909,"Longitude":-114.66730766},{"ID":0,"Heading":0,"Timestamp":1797435051000,"Speed":0,"Altitude":77.2,"Latitude":32.59858118,"Longitude":-114.66725008}]}""")
+        assertEquals("12-16-2026", name)
+        assertEquals(2, p.size)
+        assertEquals(-114.66725008, p[1].lon, 1e-9)
+        assertEquals(328, p[0].altFt)
+        assertEquals(1797435050000L, p[0].timeMs)
+        assertEquals(19.44, p[0].gsKt!!, 0.01)
+    }
+
     @Test fun readsCsv() {
         val p = Gpx.parseAny("time,latitude,longitude,altitude\n,33.1,-111.2,1000\n,33.2,-111.3,1100\n").second
         assertEquals(2, p.size)

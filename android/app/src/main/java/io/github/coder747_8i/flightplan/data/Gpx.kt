@@ -1,6 +1,8 @@
 package io.github.coder747_8i.flightplan.data
 
 import java.time.Instant
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** One breadcrumb: where the airplane was. */
 data class Crumb(val lat: Double, val lon: Double, val altFt: Int?, val timeMs: Long, val gsKt: Double?)
@@ -90,10 +92,35 @@ object Gpx {
         return "Track" to out
     }
 
-    /** GPX, KML or CSV, told apart by what the file contains. */
+    /**
+     * JSON position logs, as Android loggers write them: {"Name": "...", "Locations": [{"Latitude", "Longitude",
+     * "Altitude" (metres), "Speed" (m/s), "Timestamp" (epoch ms)}, ...]}. Key case doesn't matter.
+     */
+    fun parseJson(text: String): Pair<String, List<Crumb>> {
+        val num = "(-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)"
+        fun field(obj: String, vararg names: String): Double? {
+            for (n in names) Regex("\"$n\"\\s*:\\s*\"?$num\"?", RegexOption.IGNORE_CASE).find(obj)?.let { return it.groupValues[1].toDoubleOrNull() }
+            return null
+        }
+        val name = Regex("\"name\"\\s*:\\s*\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
+            ?.trim { it == '-' || it.isWhitespace() }?.takeIf { it.isNotEmpty() } ?: "Track"
+        val out = ArrayList<Crumb>()
+        for (m in Regex("\\{[^{}]*\\}").findAll(text)) {
+            val o = m.value
+            val lat = field(o, "latitude", "lat") ?: continue
+            val lon = field(o, "longitude", "lon", "lng") ?: continue
+            if (abs(lat) > 90 || abs(lon) > 180) continue
+            val t = field(o, "timestamp", "time", "t")?.let { if (it < 1e11) it * 1000 else it }?.toLong() ?: 0L
+            out.add(Crumb(lat, lon, field(o, "altitude", "alt", "ele", "elevation")?.let { (it / FT).roundToInt() }, t, field(o, "speed", "gs")?.let { it / 0.514444 }))
+        }
+        return name to out
+    }
+
+    /** GPX, KML, CSV or JSON, told apart by what the file contains. */
     fun parseAny(text: String): Pair<String, List<Crumb>> = when {
         text.contains("<gpx", ignoreCase = true) -> parse(text)
         text.contains("<kml", ignoreCase = true) -> parseKml(text)
+        text.trimStart().let { it.startsWith("{") || it.startsWith("[") } -> parseJson(text)
         else -> parseCsv(text)
     }
 

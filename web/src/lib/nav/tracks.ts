@@ -1,4 +1,4 @@
-// Breadcrumb tracks: reading GPX, KML (FltPlan Go, Google Earth) and CSV, and replaying them.
+// Breadcrumb tracks: reading GPX, KML (FltPlan Go, Google Earth), CSV and JSON position logs, and replaying them.
 // The phone app (android/.../data/Gpx.kt, Playback.kt) does the same; keep the two in step.
 import { bearing, distanceNm } from './geo'
 
@@ -94,14 +94,49 @@ function parseCsv(text: string): Track {
   return { name: 'Track', points }
 }
 
-/** GPX, KML or CSV, told apart by what the file holds. */
+/**
+ * JSON position logs, as Android loggers write them: {"Name": "...", "Locations": [{"Latitude", "Longitude",
+ * "Altitude" (metres), "Speed" (m/s), "Timestamp" (epoch ms), "Heading"}, ...]}. Key case doesn't matter, and a
+ * bare array of such points reads too.
+ */
+function parseJson(text: string): Track {
+  let d: unknown
+  try { d = JSON.parse(text) } catch { return { name: 'Track', points: [] } }
+  const get = (o: unknown, ...names: string[]): unknown => {
+    if (!o || typeof o !== 'object') return undefined
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) if (names.includes(k.toLowerCase())) return v
+    return undefined
+  }
+  const list = Array.isArray(d) ? d : get(d, 'locations', 'points', 'track', 'trackpoints', 'positions')
+  const n = (v: unknown) => {
+    const x = typeof v === 'string' ? (v.trim() === '' ? NaN : Number(v)) : typeof v === 'number' ? v : NaN
+    return Number.isFinite(x) ? x : undefined
+  }
+  const points: Crumb[] = []
+  for (const p of Array.isArray(list) ? list : []) {
+    const lat = n(get(p, 'latitude', 'lat')), lon = n(get(p, 'longitude', 'lon', 'lng'))
+    if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue
+    const alt = n(get(p, 'altitude', 'alt', 'ele', 'elevation')), sp = n(get(p, 'speed', 'gs'))
+    const tv = get(p, 'timestamp', 'time', 't')
+    const tn = n(tv)
+    // seconds or milliseconds since 1970; an ISO string also reads
+    const t = tn !== undefined ? (tn < 1e11 ? Math.round(tn * 1000) : tn) : typeof tv === 'string' ? time(tv) : 0
+    points.push({ lat, lon, alt: alt === undefined ? undefined : Math.round(alt / FT), t, gs: sp === undefined ? undefined : sp / KT })
+  }
+  const nm = get(d, 'name')
+  const name = typeof nm === 'string' ? nm.trim().replace(/^[\s-]+|[\s-]+$/g, '') : ''
+  return { name: name || 'Track', points }
+}
+
+/** GPX, KML, CSV or JSON, told apart by what the file holds. */
 export function parseTrack(text: string, fileName = ''): Track {
   const fallback = fileName.replace(/\.[^.]+$/, '') || 'Imported track'
   let t: Track
   if (/<gpx[\s>]/i.test(text) || /<kml[\s>]/i.test(text)) {
     const doc = new DOMParser().parseFromString(text, 'application/xml')
     t = /<gpx[\s>]/i.test(text) ? parseGpx(doc) : parseKml(doc)
-  } else t = parseCsv(text)
+  } else if (/^\s*[[{]/.test(text)) t = parseJson(text)
+  else t = parseCsv(text)
   if (t.name === 'Track') t.name = fallback
   return t
 }
