@@ -91,6 +91,16 @@ export const api = {
   /** saved flight plans, one by one (shared with a connected desktop app) */
   plans: () => j<any[]>('/api/plans'),
   savePlan: (plan: { id: string }) => j<{ ok: boolean }>(`/api/plans/${encodeURIComponent(plan.id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(plan) }),
+  /** breadcrumb tracks saved on the server (GPX) */
+  tracks: () => j<import('./nav/tracks').TrackMeta[]>('/api/tracks'),
+  trackGpx: async (id: string) => {
+    const r = await apiFetch(`/api/tracks/${encodeURIComponent(id)}`)
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    return r.text()
+  },
+  saveTrack: (m: import('./nav/tracks').TrackMeta, gpx: string) =>
+    j<{ ok: boolean }>(`/api/tracks/${encodeURIComponent(m.id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...m, gpx }) }),
+  deleteTrack: (id: string) => j<{ ok: boolean }>(`/api/tracks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deletePlan: (id: string) => j<{ ok: boolean }>(`/api/plans/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** a JSON document saved on the server (aircraft, prefs); null when never saved */
   userGet: <T>(key: UserDoc) => j<T | null>(`/api/user/${key}`),

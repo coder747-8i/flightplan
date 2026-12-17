@@ -23,6 +23,8 @@
   import { TriangleAlert } from '@lucide/svelte'
   import Timeline from './lib/ui/Timeline.svelte'
   import RulerLayer from './lib/chart/RulerLayer.svelte'
+  import TrackLayer from './lib/chart/TrackLayer.svelte'
+  import TracksPanel from './lib/ui/TracksPanel.svelte'
   import { route } from './lib/stores/route.svelte'
   import { history } from './lib/stores/history.svelte'
   import { toast } from './lib/stores/app.svelte'
@@ -64,6 +66,7 @@
   <WeatherLayer />
   <RouteLayer />
   <RulerLayer />
+  <TrackLayer />
   {#if windyKey && windyLoaded}<WindyView bind:open={windyOpen} apiKey={windyKey} />{/if}
   <Rail />
   <SearchBox />
@@ -72,6 +75,7 @@
   {#if app.panel === 'route'}<RoutePanel />{/if}
   {#if app.panel === 'weather'}<WeatherPanel windyAvailable={!!windyKey} onWindy={() => { windyLoaded = true; windyOpen = true; app.panel = 'none' }} />{/if}
   {#if app.panel === 'aircraft'}<AircraftPanel />{/if}
+  {#if app.panel === 'tracks'}<TracksPanel />{/if}
   {#if app.panel === 'settings'}<SettingsPanel />{/if}
   {#if app.panel === 'help'}<HelpPanel />{/if}
   <ProfileDrawer />
