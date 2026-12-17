@@ -18,6 +18,7 @@ import io.github.coder747_8i.flightplan.FlightModel
 import io.github.coder747_8i.flightplan.Situation
 import io.github.coder747_8i.flightplan.data.Prefs
 import io.github.coder747_8i.flightplan.data.TrafficOptions
+import io.github.coder747_8i.flightplan.data.Area
 import io.github.coder747_8i.flightplan.nav.Geo
 import io.github.coder747_8i.flightplan.traffic.Threat
 import io.github.coder747_8i.flightplan.traffic.TrafficLogic
@@ -34,6 +35,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.module.http.HttpRequestUtil
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory as PF
@@ -51,6 +53,14 @@ private const val SRC_TRACK = "fp-track"
 private const val SRC_TFC = "fp-traffic"
 private const val SRC_MEASURE = "fp-measure"
 private const val SRC_MEASURE_LBL = "fp-measure-labels"
+private const val SRC_TFR = "fp-tfr"
+private const val SRC_SIGMET = "fp-sigmet"
+private const val SRC_CRUMBS = "fp-crumbs"
+private const val SRC_USER = "fp-user"
+private const val SRC_USER_LINES = "fp-user-lines"
+private const val SRC_PB_LINE = "fp-pb-line"
+private const val SRC_PB_DONE = "fp-pb-done"
+private const val SRC_PB_POS = "fp-pb-pos"
 
 /** Airspace shading: the wide translucent bands and fills. Off by default; outlines stay. */
 private val SHADING = listOf("as-B-fill", "as-C-fill", "as-r-fill", "as-r-hatch", "as-moa-fill", "as-wa-fill")
@@ -74,10 +84,6 @@ private fun layerGroups(ctx: Context): Map<String, List<String>> =
     Json.parseToJsonElement(ctx.assets.open("layer-groups.json").bufferedReader().readText()).jsonObject
         .mapValues { (_, v) -> v.jsonArray.map { it.jsonPrimitive.content } }
 
-private fun styleJson(ctx: Context, base: String, night: Boolean, origin: String): String =
-    ctx.assets.open("${if (base == "garmin") "garmin" else "style"}-${if (night) "night" else "day"}.json").bufferedReader().readText()
-        .replace("FP_SERVER_ORIGIN", origin)
-
 /** The moving map. Lives as long as the screen; the model drives everything on it. */
 @Composable
 fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
@@ -94,6 +100,13 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
     val shading by model.shading.collectAsState()
     val measure by model.measure.collectAsState()
     val home by model.homeBase.collectAsState()
+    val localRev by model.downloads.localRev.collectAsState()
+    val liveRev by model.downloads.liveRev.collectAsState()
+    val userPts by model.userPoints.all.collectAsState()
+    val crumbRev by model.tracks.trailRev.collectAsState()
+    val ownScale by model.ownshipScale.collectAsState()
+    val pb by model.playback.collectAsState()
+    val flyTo by model.flyTo.collectAsState()
 
     val holder = remember { MapHolder() }
     val mapView = remember {
@@ -127,7 +140,19 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
             map.uiSettings.isTiltGesturesEnabled = false
             map.cameraPosition = CameraPosition.Builder().target(LatLng(39.5, -98.35)).zoom(4.0).build()
             map.addOnCameraMoveStartedListener { reason ->
-                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) model.follow.value = false
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                    model.follow.value = false
+                    model.playbackUpdate { it.copy(follow = false) }
+                }
+            }
+            model.mapArea = {
+                val b = map.projection.visibleRegion.latLngBounds
+                Area(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast)
+            }
+            map.addOnMapLongClickListener { ll ->
+                if (model.measure.value != null) return@addOnMapLongClickListener false
+                model.dropPoint(ll.latitude, ll.longitude)
+                true
             }
             map.addOnMapClickListener { ll ->
                 if (model.measure.value != null) {
@@ -136,6 +161,9 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
                 }
                 val pt = map.projection.toScreenLocation(ll)
                 val box = android.graphics.RectF(pt.x - 30, pt.y - 30, pt.x + 30, pt.y + 30)
+                map.queryRenderedFeatures(box, "fp-user-pts").firstOrNull()?.getStringProperty("id")?.let { id ->
+                    model.userPoints.find(id)?.let { model.draftPoint.value = it; model.openTab(io.github.coder747_8i.flightplan.Tab.Points); return@addOnMapClickListener true }
+                }
                 val f = map.queryRenderedFeatures(box, "apt-public", "apt-private", "apt-heli").firstOrNull()
                 val id = f?.getStringProperty("icao")?.takeIf { it.isNotEmpty() } ?: f?.getStringProperty("id")
                 val apt = id?.let { model.airports.value?.find(it) }
@@ -152,10 +180,10 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
 
     val ready by holder.ready
     // (re)load the style when the theme or server changes
-    LaunchedEffect(ready, night, baseMap, model.server.origin, shading, home) {
+    LaunchedEffect(ready, night, baseMap, model.server.origin, shading, home, localRev) {
         val map = holder.map ?: return@LaunchedEffect
         holder.style = null
-        map.setStyle(Style.Builder().fromJson(styleJson(ctx, baseMap, night, model.server.origin))) { style ->
+        map.setStyle(Style.Builder().fromJson(Styles.load(ctx, baseMap, night, model.server.origin) { model.downloads.localPath(it) })) { style ->
             val pal = Palette.load(ctx, night)
             Icons(ctx.resources.displayMetrics.density, ctx.resources.displayMetrics.densityDpi).register(style, pal)
             addOverlays(style, pal, phoneTweaks = baseMap != "web")
@@ -201,6 +229,72 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
     LaunchedEffect(styleRev, measure, sit.own?.gsKt) {
         val style = holder.style ?: return@LaunchedEffect
         drawMeasure(style, measure.orEmpty(), sit.own?.gsKt)
+    }
+
+    LaunchedEffect(styleRev, liveRev) {
+        val style = holder.style ?: return@LaunchedEffect
+        (style.getSource(SRC_TFR) as? GeoJsonSource)?.setGeoJson(model.downloads.tfrJson)
+        (style.getSource(SRC_SIGMET) as? GeoJsonSource)?.setGeoJson(model.downloads.sigmetJson)
+    }
+
+    LaunchedEffect(styleRev, layers) {
+        val style = holder.style ?: return@LaunchedEffect
+        fun vis(ids: List<String>, on: Boolean) { for (id in ids) style.getLayer(id)?.setProperties(PF.visibility(if (on) Property.VISIBLE else Property.NONE)) }
+        vis(listOf("fp-tfr-fill", "fp-tfr-line", "fp-tfr-label"), layers["tfr"] ?: true)
+        vis(listOf("fp-sigmet-fill", "fp-sigmet-line", "fp-sigmet-label"), layers["sigmet"] ?: true)
+        vis(listOf("fp-user-pts", "fp-user-strip", "fp-user-strip-casing"), layers["userPoints"] ?: true)
+    }
+
+    LaunchedEffect(styleRev, ownScale) {
+        val style = holder.style ?: return@LaunchedEffect
+        for (id in listOf("fp-own", "fp-pb-marker")) style.getLayer(id)?.setProperties(PF.iconSize(ownScale * 0.5f))
+    }
+
+    LaunchedEffect(styleRev, userPts) {
+        val style = holder.style ?: return@LaunchedEffect
+        drawUserPoints(style, userPts)
+    }
+
+    LaunchedEffect(styleRev, crumbRev) {
+        val style = holder.style ?: return@LaunchedEffect
+        val t = model.tracks.trail
+        val f = if (t.size >= 2) listOf(Feature.fromGeometry(LineString.fromLngLats(t.map { Point.fromLngLat(it.lon, it.lat) }))) else emptyList()
+        (style.getSource(SRC_CRUMBS) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(f))
+    }
+
+    // the whole replayed track, drawn once
+    LaunchedEffect(styleRev, pb?.player) {
+        val style = holder.style ?: return@LaunchedEffect
+        val c = pb?.player?.crumbs.orEmpty()
+        val f = if (c.size >= 2) listOf(Feature.fromGeometry(LineString.fromLngLats(c.map { Point.fromLngLat(it.lon, it.lat) }))) else emptyList()
+        (style.getSource(SRC_PB_LINE) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(f))
+    }
+
+    // the replay's position: the flown part of the line and the airplane
+    LaunchedEffect(styleRev, pb?.posMs, pb?.player) {
+        val style = holder.style ?: return@LaunchedEffect
+        val st = pb
+        val fix = st?.player?.at(st.posMs)
+        if (st == null || fix == null) {
+            (style.getSource(SRC_PB_DONE) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            (style.getSource(SRC_PB_POS) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            return@LaunchedEffect
+        }
+        val done = st.player.upTo(st.posMs)
+        (style.getSource(SRC_PB_DONE) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(
+            if (done.size >= 2) listOf(Feature.fromGeometry(LineString.fromLngLats(done.map { Point.fromLngLat(it.second, it.first) }))) else emptyList(),
+        ))
+        val tag = listOfNotNull(fix.altFt?.let { "%,d ft".format(it) }, fix.gsKt?.let { "${it.toInt()} kt" }).joinToString("  ")
+        (style.getSource(SRC_PB_POS) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(listOf(
+            Feature.fromGeometry(Point.fromLngLat(fix.lon, fix.lat)).also { it.addNumberProperty("rot", fix.track); it.addStringProperty("tag", tag) },
+        )))
+        if (st.follow) holder.map?.moveCamera(CameraUpdateFactory.newLatLng(LatLng(fix.lat, fix.lon)))
+    }
+
+    LaunchedEffect(flyTo) {
+        val f = flyTo ?: return@LaunchedEffect
+        holder.map?.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(f.first, f.second), f.third), 700)
+        model.flyTo.value = null
     }
 
     LaunchedEffect(sit.own, follow, trackUp, ready) {
@@ -256,6 +350,44 @@ private fun addOverlays(style: Style, pal: Palette, phoneTweaks: Boolean) {
     style.addSource(GeoJsonSource(SRC_TFC))
     style.addSource(GeoJsonSource(SRC_MEASURE))
     style.addSource(GeoJsonSource(SRC_MEASURE_LBL))
+    style.addSource(GeoJsonSource(SRC_TFR))
+    style.addSource(GeoJsonSource(SRC_SIGMET))
+    style.addSource(GeoJsonSource(SRC_CRUMBS))
+    style.addSource(GeoJsonSource(SRC_USER))
+    style.addSource(GeoJsonSource(SRC_USER_LINES))
+    style.addSource(GeoJsonSource(SRC_PB_LINE))
+    style.addSource(GeoJsonSource(SRC_PB_DONE))
+    style.addSource(GeoJsonSource(SRC_PB_POS))
+    // the latest downloaded advisories, drawn like the web app's
+    val red = "#d23a3a"
+    style.addLayer(FillLayer("fp-sigmet-fill", SRC_SIGMET).withProperties(PF.fillColor(Expression.get("color")), PF.fillOpacity(0.14f)))
+    style.addLayer(LineLayer("fp-sigmet-line", SRC_SIGMET).withProperties(PF.lineColor(Expression.get("color")), PF.lineWidth(2f)))
+    style.addLayer(SymbolLayer("fp-sigmet-label", SRC_SIGMET).withProperties(
+        PF.textField(Expression.get("label")), PF.textFont(arrayOf("Noto Sans Bold")), PF.textSize(11f),
+        PF.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE), PF.symbolSpacing(400f),
+        PF.textColor(Expression.get("color")), PF.textHaloColor("#ffffff"), PF.textHaloWidth(1.5f),
+    ))
+    style.addLayer(FillLayer("fp-tfr-fill", SRC_TFR).withProperties(PF.fillColor(red), PF.fillOpacity(0.16f)))
+    style.addLayer(LineLayer("fp-tfr-line", SRC_TFR).withProperties(PF.lineColor(red), PF.lineWidth(2.2f), PF.lineDasharray(arrayOf(2f, 1f))))
+    style.addLayer(SymbolLayer("fp-tfr-label", SRC_TFR).withProperties(
+        PF.textField(Expression.concat(Expression.literal("TFR "), Expression.get("notam"))), PF.textFont(arrayOf("Noto Sans Bold")), PF.textSize(11f),
+        PF.textColor(red), PF.textHaloColor("#ffffff"), PF.textHaloWidth(1.6f),
+    ).also { it.minZoom = 6f })
+    // breadcrumbs being recorded, and a track being replayed
+    style.addLayer(LineLayer("fp-crumbs", SRC_CRUMBS).withProperties(PF.lineColor("#ff9100"), PF.lineWidth(3.5f), PF.lineCap(Property.LINE_CAP_ROUND), PF.lineJoin(Property.LINE_JOIN_ROUND)))
+    style.addLayer(LineLayer("fp-pb-line", SRC_PB_LINE).withProperties(PF.lineColor("#00b8d4"), PF.lineWidth(3f), PF.lineOpacity(0.7f), PF.lineCap(Property.LINE_CAP_ROUND), PF.lineJoin(Property.LINE_JOIN_ROUND)))
+    style.addLayer(LineLayer("fp-pb-done", SRC_PB_DONE).withProperties(PF.lineColor("#ff9100"), PF.lineWidth(4.5f), PF.lineCap(Property.LINE_CAP_ROUND), PF.lineJoin(Property.LINE_JOIN_ROUND)))
+    // my landing strips, to scale, and my waypoints
+    val stripW = Expression.interpolate(Expression.exponential(2f), Expression.zoom(), Expression.stop(8, 2f), Expression.stop(13, 5f), Expression.stop(17, 40f))
+    style.addLayer(LineLayer("fp-user-strip-casing", SRC_USER_LINES).withProperties(PF.lineColor("#ffffff"), PF.lineWidth(Expression.product(stripW, Expression.literal(1.5f)))))
+    style.addLayer(LineLayer("fp-user-strip", SRC_USER_LINES).withProperties(PF.lineColor("#2e7d32"), PF.lineWidth(stripW)))
+    style.addLayer(SymbolLayer("fp-user-pts", SRC_USER).withProperties(
+        PF.iconImage(Expression.get("icon")), PF.iconRotate(Expression.get("rot")), PF.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+        PF.iconAllowOverlap(true), PF.iconIgnorePlacement(true),
+        PF.textField(Expression.get("name")), PF.textFont(arrayOf("Noto Sans Bold")), PF.textSize(12.5f),
+        PF.textColor("#4527a0"), PF.textHaloColor("#ffffff"), PF.textHaloWidth(2f),
+        PF.textOffset(arrayOf(0f, 1.4f)), PF.textAnchor(Property.TEXT_ANCHOR_TOP), PF.textAllowOverlap(true),
+    ))
     val isActive = Expression.eq(Expression.get("active"), Expression.literal(true))
     style.addLayer(LineLayer("fp-route-casing", SRC_ROUTE).withProperties(
         PF.lineColor("#ffffff"), PF.lineOpacity(0.9f), PF.lineCap(Property.LINE_CAP_ROUND), PF.lineJoin(Property.LINE_JOIN_ROUND),
@@ -296,8 +428,15 @@ private fun addOverlays(style: Style, pal: Palette, phoneTweaks: Boolean) {
         PF.textColor(Expression.get("color")), PF.textHaloColor("#0b0f14"), PF.textHaloWidth(2.2f),
         PF.textOffset(arrayOf(0f, 1.5f)), PF.textAnchor(Property.TEXT_ANCHOR_TOP), PF.textAllowOverlap(true), PF.textIgnorePlacement(true),
     ))
+    style.addLayer(SymbolLayer("fp-pb-marker", SRC_PB_POS).withProperties(
+        PF.iconImage("fp-ownship"), PF.iconRotate(Expression.get("rot")), PF.iconSize(0.5f),
+        PF.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), PF.iconAllowOverlap(true), PF.iconIgnorePlacement(true),
+        PF.textField(Expression.get("tag")), PF.textFont(arrayOf("Noto Sans Bold")), PF.textSize(12.5f),
+        PF.textColor("#ff9100"), PF.textHaloColor("#0b0f14"), PF.textHaloWidth(2.2f),
+        PF.textOffset(arrayOf(0f, 2.2f)), PF.textAnchor(Property.TEXT_ANCHOR_TOP), PF.textAllowOverlap(true), PF.textIgnorePlacement(true),
+    ))
     style.addLayer(SymbolLayer("fp-own", SRC_OWN).withProperties(
-        PF.iconImage("fp-ownship"), PF.iconRotate(Expression.get("rot")),
+        PF.iconImage("fp-ownship"), PF.iconSize(0.5f), PF.iconRotate(Expression.get("rot")),
         PF.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), PF.iconAllowOverlap(true), PF.iconIgnorePlacement(true),
     ))
     if (phoneTweaks) airspaceLabelTweaks(style)
@@ -420,4 +559,23 @@ private fun drawMeasure(style: Style, pts: List<Pair<Double, Double>>, gs: Doubl
         labels.add(f)
     }
     (style.getSource(SRC_MEASURE_LBL) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(labels))
+}
+
+/** My waypoints as diamonds and my strips as runways rotated to their heading, plus the strip drawn to scale. */
+private fun drawUserPoints(style: Style, pts: List<io.github.coder747_8i.flightplan.data.UserPoint>) {
+    val feats = pts.map { p ->
+        Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).also {
+            it.addStringProperty("id", p.id); it.addStringProperty("name", p.name)
+            it.addStringProperty("icon", if (p.isStrip) "user-strip" else "user-wpt")
+            it.addNumberProperty("rot", if (p.isStrip) (p.headingDeg ?: 0) else 0)
+        }
+    }
+    (style.getSource(SRC_USER) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(feats))
+    val lines = pts.filter { it.isStrip && it.lengthFt != null && it.headingDeg != null }.map { p ->
+        val half = p.lengthFt!! / 2.0 / 6076.12
+        val (la1, lo1) = Geo.destination(p.lat, p.lon, p.headingDeg!!.toDouble(), half)
+        val (la2, lo2) = Geo.destination(p.lat, p.lon, p.headingDeg.toDouble() + 180, half)
+        Feature.fromGeometry(LineString.fromLngLats(listOf(Point.fromLngLat(lo1, la1), Point.fromLngLat(lo2, la2))))
+    }
+    (style.getSource(SRC_USER_LINES) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(lines))
 }

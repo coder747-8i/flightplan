@@ -198,6 +198,24 @@ class Icons(private val density: Float, private val dpi: Int) {
         }
     }
 
+    /** My waypoint: a violet diamond with a white edge. */
+    private fun userWaypoint(): Canvas.(Float) -> Unit = { s ->
+        val m = s / 2; val r = s * 0.36f
+        val d = Path().apply { moveTo(m, m - r); lineTo(m + r, m); lineTo(m, m + r); lineTo(m - r, m); close() }
+        drawPath(d, paint(Color.WHITE, 4f))
+        drawPath(d, paint(Color.parseColor("#7b4fc9")))
+        circle(m, m, 2.2f, paint(Color.WHITE))
+    }
+
+    /** My landing strip: a short runway, nose up (rotated to its heading on the map). */
+    private fun userStrip(): Canvas.(Float) -> Unit = { s ->
+        val m = s / 2
+        val r = RectF(m - 3.6f, 2f, m + 3.6f, s - 2f)
+        drawRoundRect(r, 1.5f, 1.5f, paint(Color.WHITE, 3.5f))
+        drawRoundRect(r, 1.5f, 1.5f, paint(Color.parseColor("#2e7d32")))
+        drawLine(m, 5f, m, s - 5f, paint(Color.WHITE, 1.1f).apply { pathEffect = android.graphics.DashPathEffect(floatArrayOf(3f, 3f), 0f) })
+    }
+
     fun register(style: Style, p: Palette) {
         val halo = c(p.symbolHalo)
         for ((key, color) in listOf("twr" to p.towered, "ntw" to p.nontowered, "mil" to p.military)) {
@@ -218,7 +236,9 @@ class Icons(private val density: Float, private val dpi: Int) {
         make(style, "obst", 18, obstacle(c(p.obstacle), halo, false))
         make(style, "obst-lit", 18, obstacle(c(p.obstacle), halo, true))
         make(style, "route-node", 18, routeNode(c(p.route)))
-        make(style, "fp-ownship", 40, ownship)
+        make(style, "fp-ownship", 80, ownship)
+        make(style, "user-wpt", 24, userWaypoint())
+        make(style, "user-strip", 28, userStrip())
         val dark = c("#0b0f14")
         val cyan = c("#22d3ee"); val amber = c("#ffb020"); val gray = c("#9aa4ae")
         for (arrow in listOf(true, false)) {

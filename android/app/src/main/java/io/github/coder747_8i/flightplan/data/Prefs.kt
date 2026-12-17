@@ -77,6 +77,16 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("trackUp", true)
         set(v) = p.edit().putBoolean("trackUp", v).apply()
 
+    /** how big the airplane is drawn, 1 = normal */
+    var ownshipScale: Float
+        get() = p.getFloat("ownshipScale", 1f)
+        set(v) = p.edit().putFloat("ownshipScale", v).apply()
+
+    /** record breadcrumbs by itself when flying */
+    var trackAuto: Boolean
+        get() = p.getBoolean("trackAuto", true)
+        set(v) = p.edit().putBoolean("trackAuto", v).apply()
+
     var activePlanId: String?
         get() = p.getString("activePlan", null)
         set(v) = p.edit().putString("activePlan", v).apply()
@@ -102,6 +112,7 @@ class Prefs(ctx: Context) {
             "warningAlert" to true, "airspaceLabels" to true, "airportsPublic" to true, "airportsPrivate" to true,
             "heliports" to false, "runways" to true, "navaids" to true, "vfrWaypoints" to true, "ifrFixes" to false,
             "airwaysLow" to false, "airwaysHigh" to false, "obstacles" to true,
+            "tfr" to true, "sigmet" to true, "userPoints" to true,
         )
 
         val LAYER_LABELS = mapOf(
@@ -112,6 +123,7 @@ class Prefs(ctx: Context) {
             "airportsPublic" to "Public airports", "airportsPrivate" to "Private airports", "heliports" to "Heliports",
             "runways" to "Runways", "navaids" to "Navaids", "vfrWaypoints" to "VFR waypoints", "ifrFixes" to "IFR fixes",
             "airwaysLow" to "Low airways", "airwaysHigh" to "High airways", "obstacles" to "Obstacles",
+            "tfr" to "TFRs (latest downloaded)", "sigmet" to "SIGMET / AIRMET (latest downloaded)", "userPoints" to "My waypoints & strips",
         )
 
         /**

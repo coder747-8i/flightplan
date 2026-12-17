@@ -76,11 +76,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
-private fun SectionTitle(t: String) =
+internal fun SectionTitle(t: String) =
     Text(t.uppercase(), fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 18.dp, top = 12.dp, bottom = 4.dp))
 
 @Composable
-private fun ToggleRow(label: String, on: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
+internal fun ToggleRow(label: String, on: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 15.sp)
@@ -297,15 +297,23 @@ fun LayersPanel(model: FlightModel) {
             FilterChip(base == "web", { model.setBaseMap("web") }, label = { Text("Web") })
             FilterChip(base == "chart", { model.setBaseMap("chart") }, label = { Text("Chart") })
             FilterChip(base == "garmin", { model.setBaseMap("garmin") }, label = { Text("Garmin topo") })
+            FilterChip(base == "sat", { model.setBaseMap("sat") }, label = { Text("Satellite") })
         }
         Text(
             when (base) {
                 "web" -> "Exactly the web app's map: the same airspace bands, shading, labels and colors."
                 "garmin" -> "Terrain colored by elevation, Garmin style. No street map underneath."
+                "sat" -> "USGS satellite imagery under the aviation layers. Save areas for offline use in the Downloads tab."
                 else -> "The web chart with the phone's changes: airspace altitudes from further out, Class E floor labels, shading optional."
             },
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
         )
+        SectionTitle("Aircraft icon")
+        val scale by model.ownshipScale.collectAsState()
+        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Slider(scale, { model.setOwnshipScale((it * 10).roundToInt() / 10f) }, Modifier.weight(1f), valueRange = 0.5f..4f)
+            Text("%.1f×".format(scale), Modifier.width(48.dp), fontSize = 14.sp)
+        }
         SectionTitle("Airspace")
         // the Web map is the web's map exactly, shading and all
         if (base != "web") ToggleRow("Airspace shading", shading, "Off: outlines only, no blue or magenta fill (Chart and Garmin maps)") { model.setShading(it) }
@@ -507,7 +515,7 @@ fun SettingsPanel(model: FlightModel) {
         )
         ToggleRow("Demo mode", sit.demo, "Pretend Stratux: flies the active route with traffic around, to try the app on the ground") { model.setDemo(it) }
         SectionTitle("About")
-        Text("Flightplan Cockpit 0.1.0 · for situational awareness only. Not a substitute for an official briefing, current charts or see-and-avoid.", Modifier.padding(horizontal = 18.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Flightplan Cockpit 0.2.0 · for situational awareness only. Not a substitute for an official briefing, current charts or see-and-avoid.", Modifier.padding(horizontal = 18.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(16.dp))
     }
 }

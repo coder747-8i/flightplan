@@ -35,8 +35,18 @@ import kotlinx.serialization.builtins.ListSerializer
 
 enum class Tab(val label: String) {
     Nearest("Nearest"), Routes("Routes"), Layers("Layers"), Weather("Weather"), Traffic("Traffic"),
-    Briefing("Briefing"), Notepad("Notepad"), Tools("Tools"), Settings("Settings"),
+    Briefing("Briefing"), Notepad("Notepad"), Tracks("Tracks"), Points("Points"), Downloads("Downloads"), Tools("Tools"), Settings("Settings"),
 }
+
+/** A recorded track being replayed on the map. */
+data class PlaybackState(
+    val name: String,
+    val player: io.github.coder747_8i.flightplan.data.TrackPlayer,
+    val posMs: Long = 0,
+    val playing: Boolean = false,
+    val speed: Int = 10,
+    val follow: Boolean = true,
+)
 
 /** The flying picture the UI draws, updated about four times a second. */
 data class Situation(
@@ -59,6 +69,10 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
     private val demo = Demo(viewModelScope, stratux)
     private val voice = TrafficVoice(app)
     val nav = Navigator()
+    val downloads = io.github.coder747_8i.flightplan.data.Downloads(app, server, files, prefs, viewModelScope)
+    val sections = io.github.coder747_8i.flightplan.data.Sections(app, server, files, downloads, prefs, viewModelScope)
+    val tracks = io.github.coder747_8i.flightplan.data.Tracks(app)
+    val userPoints = io.github.coder747_8i.flightplan.data.UserPoints(files)
     val wx = io.github.coder747_8i.flightplan.wx.WeatherSource(server, files, viewModelScope)
 
     val signedIn = MutableStateFlow(server.signedIn)
@@ -86,6 +100,16 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
     val shading = MutableStateFlow(prefs.airspaceShading)
     val sheetFull = MutableStateFlow(prefs.sheetFull)
     val numbersToDest = MutableStateFlow(prefs.numbersToDest)
+    val ownshipScale = MutableStateFlow(prefs.ownshipScale)
+    val trackAuto = MutableStateFlow(prefs.trackAuto)
+    /** a track being replayed, or null */
+    val playback = MutableStateFlow<PlaybackState?>(null)
+    /** a new point being made (long press on the map, or "here"); the Points tab edits it */
+    val draftPoint = MutableStateFlow<io.github.coder747_8i.flightplan.data.UserPoint?>(null)
+    /** the map's visible box and center, filled in by the map */
+    var mapArea: (() -> io.github.coder747_8i.flightplan.data.Area?)? = null
+    /** a request for the map to fly to a place: (lat, lon, zoom) */
+    val flyTo = MutableStateFlow<Triple<Double, Double, Double>?>(null)
     /** measuring: the points tapped so far, or null when the ruler is off */
     val measure = MutableStateFlow<List<Pair<Double, Double>>?>(null)
     /** the vertical profile of the active route, its docked strip, and full screen */
@@ -105,6 +129,7 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
         stratux.start()
         wx.follow { stratux.senderHost }
         viewModelScope.launch { loop() }
+        viewModelScope.launch { playLoop() }
         if (signedIn.value) sync()
     }
 
@@ -140,6 +165,8 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
                     airports.value = parsed
                     prefsRaw().edit().putLong("airportSync", System.currentTimeMillis()).apply()
                 }
+                runCatching { downloads.refreshLive(force = false) }
+                runCatching { downloads.checkPack() }
             } catch (e: SignInRequired) {
                 server.forgetSession()
                 signedIn.value = false
@@ -320,6 +347,7 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
                     else -> true
                 }
             } else emptyList()
+            if (own != null) tracks.update(own, trackAuto.value)
             if (own != null) {
                 val before = nav.toIndex
                 nav.update(own.lat, own.lon)
@@ -347,6 +375,111 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
     fun openMenu() = openTab(Tab.entries.firstOrNull { it.name == prefs.lastTab } ?: Tab.Routes)
     fun startMeasure() { measure.value = emptyList(); tab.value = null }
     fun addMeasurePoint(lat: Double, lon: Double) { measure.value = (measure.value ?: emptyList()) + (lat to lon) }
+
+    fun setOwnshipScale(v: Float) { ownshipScale.value = v; prefs.ownshipScale = v }
+    fun setTrackAuto(v: Boolean) { trackAuto.value = v; prefs.trackAuto = v }
+
+    // ---- breadcrumbs ------------------------------------------------------------------
+
+    fun startRecording() = tracks.start()
+    fun stopRecording() {
+        val m = tracks.stop()
+        message.value = if (m != null) "Saved ${m.name}" else "That track was too short to keep"
+        if (m != null && signedIn.value) pushTrack(m.id, quiet = true)
+    }
+
+    /** Send a saved track to the server as GPX. */
+    fun pushTrack(id: String, quiet: Boolean = false) {
+        val m = tracks.saved.value.firstOrNull { it.id == id } ?: return
+        val gpx = tracks.gpx(id) ?: return
+        viewModelScope.launch {
+            try {
+                server.pushTrack(m, gpx)
+                tracks.markPushed(id)
+                if (!quiet) message.value = "Sent ${m.name} to the server"
+            } catch (e: SignInRequired) { server.forgetSession(); signedIn.value = false
+            } catch (e: Exception) { if (!quiet) message.value = "Couldn't send it: ${e.message}" }
+        }
+    }
+
+    /** Tracks on the server that aren't on this phone yet. */
+    suspend fun serverTracks() = server.tracks().filter { s -> tracks.saved.value.none { it.id == s.id } }
+
+    fun pullTrack(m: io.github.coder747_8i.flightplan.data.TrackMeta) {
+        viewModelScope.launch {
+            try {
+                val text = server.pullTrack(m.id)
+                tracks.addFromText(m.id, m.name, text, pushed = true)
+                message.value = "Got ${m.name}"
+            } catch (e: Exception) { message.value = "Couldn't get it: ${e.message}" }
+        }
+    }
+
+    fun deleteTrack(id: String, fromServer: Boolean) {
+        if (playback.value?.name == tracks.saved.value.firstOrNull { it.id == id }?.name) playback.value = null
+        tracks.delete(id)
+        if (fromServer) viewModelScope.launch { runCatching { server.deleteTrack(id) } }
+    }
+
+    /** Import a GPX, KML (FltPlan Go, Google Earth) or CSV file of positions. */
+    fun importTrack(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { getApplication<Application>().contentResolver.openInputStream(uri)!!.use { String(it.readBytes()) } }
+                val file = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.').orEmpty()
+                val (n, _) = io.github.coder747_8i.flightplan.data.Gpx.parseAny(text)
+                val name = if (n == "Track" || n.isBlank()) file.ifBlank { "Imported track" } else n
+                val m = withContext(Dispatchers.Default) { tracks.addFromText("t-" + System.currentTimeMillis(), name, text, pushed = false) }
+                    ?: throw IllegalArgumentException("no positions in that file")
+                message.value = "Imported ${m.name} (${m.points} points)"
+                play(m.id)
+            } catch (e: Exception) { message.value = "Couldn't read that track: ${e.message}" }
+        }
+    }
+
+    // ---- replay -------------------------------------------------------------------------
+
+    fun play(id: String) {
+        val m = tracks.saved.value.firstOrNull { it.id == id } ?: return
+        val pts = tracks.read(id)
+        if (pts.size < 2) { message.value = "That track has no points"; return }
+        val pl = io.github.coder747_8i.flightplan.data.TrackPlayer(pts)
+        playback.value = PlaybackState(m.name, pl, 0, playing = true)
+        follow.value = false
+        tab.value = null
+        pl.at(0)?.let { flyTo.value = Triple(it.lat, it.lon, 11.0) }
+    }
+
+    fun playbackUpdate(f: (PlaybackState) -> PlaybackState) { playback.value = playback.value?.let(f) }
+
+    private suspend fun playLoop() {
+        var last = System.currentTimeMillis()
+        while (viewModelScope.isActive) {
+            val now = System.currentTimeMillis()
+            val pb = playback.value
+            if (pb != null && pb.playing) {
+                val next = pb.posMs + (now - last) * pb.speed
+                playback.value = if (next >= pb.player.durationMs) pb.copy(posMs = pb.player.durationMs, playing = false) else pb.copy(posMs = next)
+            }
+            last = now
+            delay(100)
+        }
+    }
+
+    // ---- my waypoints and strips ------------------------------------------------------
+
+    fun newPointHere(strip: Boolean) {
+        val o = _sit.value.own
+        val c = o?.let { it.lat to it.lon } ?: mapArea?.invoke()?.let { it.centerLat to it.centerLon }
+        if (c == null) { message.value = "No position yet"; return }
+        draftPoint.value = io.github.coder747_8i.flightplan.data.UserPoint("u-" + System.currentTimeMillis(), "", if (strip) "strip" else "waypoint", c.first, c.second,
+            headingDeg = if (strip) o?.track?.toInt()?.let { (it + 360) % 360 } else null)
+    }
+
+    fun dropPoint(lat: Double, lon: Double) {
+        draftPoint.value = io.github.coder747_8i.flightplan.data.UserPoint("u-" + System.currentTimeMillis(), "", "waypoint", lat, lon)
+        openTab(Tab.Points)
+    }
 
     fun toggleNight() { night.value = !night.value; prefs.night = night.value }
     fun cycleDeclutter() { declutter.value = (declutter.value + 1) % 4; prefs.declutter = declutter.value }

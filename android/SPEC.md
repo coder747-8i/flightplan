@@ -83,6 +83,13 @@ S Pen scratchpad (draw/write pages, ATIS / clearance templates).
 - Fuel calculator.
 - Time: UTC and local.
 
+## Downloads, Tracks and Points tabs (0.2.0)
+- Downloads: chart pack on the phone, latest TFR/SIGMET, and satellite or base-map areas picked as this view, around me or along a route, with a zoom range and size estimate.
+- Layers: Satellite base map (USGS imagery), aircraft icon size slider (0.5-4x).
+- Tracks: record (manual or automatic above 40 kt), GPX export, push to and pull from the server, import GPX/KML/CSV, replay with speed 1-120x and scrubber.
+- US sections (in Downloads): the US in 2 x 4 degree boxes (about 120 x 180 NM, `/api/mobile/sections`). One tap keeps a box: every airport's page (the scraped AFD data), diagram, departures, arrivals, minimums, optionally the approach plates (off for a plane with no GPS), and the base map to zoom 12 for taxiways. The FAA Chart Supplement PDFs are not downloaded.
+- Points: custom waypoints and landing strips (to scale, by heading and length); long-press the map to drop one.
+
 ## Charts and plates
 
 - Geo-referenced approach plates drawn on the moving map, from the start. FAA plates have no

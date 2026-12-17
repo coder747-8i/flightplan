@@ -171,6 +171,29 @@ class Server(private val ctx: Context) {
         }.toMap()
     }
 
+    /** Park a map style on the server and get its address back (MapLibre's offline downloader needs a web address). */
+    suspend fun parkStyle(styleJson: String): String {
+        val o = json.parseToJsonElement(post("/api/mobile/dl-style", json.parseToJsonElement(styleJson).jsonObject)).jsonObject
+        return origin + o["path"]!!.jsonPrimitive.content + ".json"
+    }
+
+    /** The breadcrumb tracks saved on the server: [{id, name, startedAt, points, distanceNm}]. */
+    suspend fun tracks(): List<io.github.coder747_8i.flightplan.data.TrackMeta> =
+        json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(io.github.coder747_8i.flightplan.data.TrackMeta.serializer()), get("/api/tracks"))
+
+    suspend fun pushTrack(m: io.github.coder747_8i.flightplan.data.TrackMeta, gpx: String) {
+        post("/api/tracks/${m.id}", buildJsonObject {
+            put("id", m.id); put("name", m.name); put("startedAt", m.startedAt); put("points", m.points); put("distanceNm", m.distanceNm); put("gpx", gpx)
+        })
+    }
+
+    suspend fun pullTrack(id: String): String = get("/api/tracks/$id")
+
+    suspend fun deleteTrack(id: String) = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url(url("/api/tracks/$id")).delete().build()).execute().use(::check)
+        Unit
+    }
+
     companion object {
         const val COOKIE = "fp_session"
 

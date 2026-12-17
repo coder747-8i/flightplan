@@ -59,6 +59,13 @@ import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.PinDrop
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Description
@@ -111,6 +118,9 @@ private fun Tab.icon(): ImageVector = when (this) {
     Tab.Traffic -> Icons.Filled.Radar
     Tab.Briefing -> Icons.Filled.Description
     Tab.Notepad -> Icons.Filled.EditNote
+    Tab.Tracks -> Icons.Filled.Timeline
+    Tab.Points -> Icons.Filled.PinDrop
+    Tab.Downloads -> Icons.Filled.Download
     Tab.Tools -> Icons.Filled.Build
     Tab.Settings -> Icons.Filled.Settings
 }
@@ -128,9 +138,10 @@ fun MainScreen(model: FlightModel) {
     val stationPage by model.stationPage.collectAsState()
     val airportPage by model.airportPage.collectAsState()
     val plate by model.plate.collectAsState()
+    val pb by model.playback.collectAsState()
 
     LaunchedEffect(msg) { if (msg != null) { delay(4000); model.message.value = null } }
-    BackHandler(tab != null || apt != null || measure != null || profileFull || stationPage != null || airportPage != null || plate != null) {
+    BackHandler(tab != null || apt != null || measure != null || pb != null || profileFull || stationPage != null || airportPage != null || plate != null) {
         when {
             plate != null -> model.plate.value = null
             stationPage != null -> model.stationPage.value = null
@@ -138,7 +149,8 @@ fun MainScreen(model: FlightModel) {
             profileFull -> model.profileFull.value = false
             tab != null -> model.tab.value = null
             apt != null -> model.selectedAirport.value = null
-            else -> model.measure.value = null
+            measure != null -> model.measure.value = null
+            else -> model.playback.value = null
         }
     }
 
@@ -161,6 +173,7 @@ fun MainScreen(model: FlightModel) {
                 when {
                     apt != null -> AirportCard(model, apt!!, sit)
                     measure != null -> MeasureBar(model, measure!!.size)
+                    pb != null -> PlaybackBar(model, pb!!)
                     else -> {
                         if (profileShown && model.nav.active) ProfilePanel(model, sit, full = false, Modifier.fillMaxWidth().height(ProfileDockHeight).padding(bottom = 4.dp))
                         BottomLeft(model, sit)
@@ -291,6 +304,37 @@ private fun Field(label: String, value: String, unit: String = "", valueSize: Te
     }
 }
 
+/** Replay controls: play/pause, a scrubber over the whole track, speed, and what the airplane was doing. */
+@Composable
+private fun PlaybackBar(model: FlightModel, pb: io.github.coder747_8i.flightplan.PlaybackState) {
+    val fix = pb.player.at(pb.posMs)
+    fun clock(ms: Long): String { val s = ms / 1000; return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
+    Surface(Modifier.fillMaxWidth().padding(8.dp), shape = RoundedCornerShape(14.dp), shadowElevation = 8.dp, tonalElevation = 2.dp) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(pb.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Box(Modifier.size(40.dp).clip(CircleShape).clickable { model.playback.value = null }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, "Close replay") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(Cockpit.magentaDay).clickable {
+                    model.playbackUpdate { if (!it.playing && it.posMs >= it.player.durationMs) it.copy(posMs = 0, playing = true) else it.copy(playing = !it.playing) }
+                }, contentAlignment = Alignment.Center) { Icon(if (pb.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (pb.playing) "Pause" else "Play", tint = Color.White) }
+                Slider(
+                    pb.posMs.toFloat(), { v -> model.playbackUpdate { it.copy(posMs = v.toLong(), follow = true) } },
+                    Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0f..pb.player.durationMs.coerceAtLeast(1).toFloat(),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text("${clock(pb.posMs)} / ${clock(pb.player.durationMs)}", fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                Text(listOfNotNull(fix?.altFt?.let { "%,d ft".format(it) }, fix?.gsKt?.let { "${it.roundToInt()} kt" }, fix?.let { "%03d°".format(it.track.roundToInt() % 360) }).joinToString("  "), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (sp in listOf(1, 2, 5, 10, 30, 60, 120)) FilterChip(pb.speed == sp, { model.playbackUpdate { it.copy(speed = sp) } }, label = { Text("${sp}×") })
+            }
+        }
+    }
+}
+
 @Composable
 private fun MeasureBar(model: FlightModel, points: Int) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -379,6 +423,9 @@ private fun MenuSheet(model: FlightModel, tab: Tab, screenH: Dp) {
                     Tab.Weather -> WeatherPanel(model)
                     Tab.Briefing -> BriefingPanel(model)
                     Tab.Notepad -> NotepadPanel(model)
+                    Tab.Tracks -> TracksPanel(model)
+                    Tab.Points -> PointsPanel(model)
+                    Tab.Downloads -> DownloadsPanel(model)
                 }
             }
         }
