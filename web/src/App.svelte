@@ -25,6 +25,8 @@
   import RulerLayer from './lib/chart/RulerLayer.svelte'
   import TrackLayer from './lib/chart/TrackLayer.svelte'
   import TracksPanel from './lib/ui/TracksPanel.svelte'
+  import PointsLayer from './lib/chart/PointsLayer.svelte'
+  import PointsPanel from './lib/ui/PointsPanel.svelte'
   import { route } from './lib/stores/route.svelte'
   import { history } from './lib/stores/history.svelte'
   import { toast } from './lib/stores/app.svelte'
@@ -67,6 +69,7 @@
   <RouteLayer />
   <RulerLayer />
   <TrackLayer />
+  <PointsLayer />
   {#if windyKey && windyLoaded}<WindyView bind:open={windyOpen} apiKey={windyKey} />{/if}
   <Rail />
   <SearchBox />
@@ -76,6 +79,7 @@
   {#if app.panel === 'weather'}<WeatherPanel windyAvailable={!!windyKey} onWindy={() => { windyLoaded = true; windyOpen = true; app.panel = 'none' }} />{/if}
   {#if app.panel === 'aircraft'}<AircraftPanel />{/if}
   {#if app.panel === 'tracks'}<TracksPanel />{/if}
+  {#if app.panel === 'points'}<PointsPanel />{/if}
   {#if app.panel === 'settings'}<SettingsPanel />{/if}
   {#if app.panel === 'help'}<HelpPanel />{/if}
   <ProfileDrawer />

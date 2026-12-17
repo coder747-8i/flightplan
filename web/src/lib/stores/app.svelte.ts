@@ -1,7 +1,7 @@
 // App-wide state (Svelte 5 runes). Viewer conveniences persist in localStorage.
 import type { LayerGroup } from '../chart/style'
 
-export type Panel = 'none' | 'layers' | 'route' | 'weather' | 'aircraft' | 'briefing' | 'tracks' | 'help' | 'settings'
+export type Panel = 'none' | 'layers' | 'route' | 'weather' | 'aircraft' | 'briefing' | 'tracks' | 'points' | 'help' | 'settings'
 
 const DEFAULT_LAYERS: Record<LayerGroup, boolean> = {
   terrain: true,

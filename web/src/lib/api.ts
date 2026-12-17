@@ -101,6 +101,9 @@ export const api = {
   saveTrack: (m: import('./nav/tracks').TrackMeta, gpx: string) =>
     j<{ ok: boolean }>(`/api/tracks/${encodeURIComponent(m.id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...m, gpx }) }),
   deleteTrack: (id: string) => j<{ ok: boolean }>(`/api/tracks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** the owner's waypoints and landing strips: send ours, get back the merge with the phone's */
+  syncPoints: (points: import('./nav/points').UserPoint[]) =>
+    j<import('./nav/points').UserPoint[]>('/api/points/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ points }) }),
   deletePlan: (id: string) => j<{ ok: boolean }>(`/api/plans/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** a JSON document saved on the server (aircraft, prefs); null when never saved */
   userGet: <T>(key: UserDoc) => j<T | null>(`/api/user/${key}`),

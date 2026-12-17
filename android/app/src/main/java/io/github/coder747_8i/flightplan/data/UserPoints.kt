@@ -61,6 +61,9 @@ data class UserPoint(
     val notes: String = "",
     /** strip: every runway (a field can have several); empty for an older strip that only has the heading and length above */
     val runways: List<UserRunway> = emptyList(),
+    /** when it last changed (ms), and whether it was removed: the server merges the phone's and the web's copies by this */
+    val updatedAt: Long = 0,
+    val deleted: Boolean = false,
 ) {
     val isStrip get() = kind == "strip"
     /** The runways to draw: the list when there is one, else the single heading and length of an older strip, centered on the point. */
@@ -73,21 +76,46 @@ data class UserPoint(
 class UserPoints(private val files: Files) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val ser = ListSerializer(UserPoint.serializer())
+    /** every point including the removed ones (kept so the removal reaches the web) */
+    private var store: List<UserPoint> = emptyList()
+    /** what the app shows: the points that haven't been removed */
     val all = MutableStateFlow<List<UserPoint>>(emptyList())
+    /** called after a change, so the model can send it to the server */
+    var onChange: (() -> Unit)? = null
 
     init {
-        all.value = files.read("user-points.json")?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }.orEmpty()
+        store = files.read("user-points.json")?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }.orEmpty()
+        publish()
+    }
+
+    private fun publish() { all.value = store.filter { !it.deleted } }
+
+    private fun persist() {
+        files.write("user-points.json", json.encodeToString(ser, store))
+        publish()
     }
 
     fun save(p: UserPoint) {
-        all.value = all.value.filter { it.id != p.id } + p
-        files.write("user-points.json", json.encodeToString(ser, all.value))
+        store = store.filter { it.id != p.id } + p.copy(updatedAt = System.currentTimeMillis(), deleted = false)
+        persist()
+        onChange?.invoke()
     }
 
     fun delete(id: String) {
-        all.value = all.value.filter { it.id != id }
-        files.write("user-points.json", json.encodeToString(ser, all.value))
+        val old = store.firstOrNull { it.id == id } ?: return
+        store = store.filter { it.id != id } + old.copy(updatedAt = System.currentTimeMillis(), deleted = true)
+        persist()
+        onChange?.invoke()
     }
 
     fun find(id: String) = all.value.firstOrNull { it.id == id }
+
+    /** the list to send to the server */
+    fun toJson(): String = json.encodeToString(ser, store)
+
+    /** replace everything with what the server merged */
+    fun replaceWith(text: String) {
+        store = json.decodeFromString(ser, text)
+        persist()
+    }
 }

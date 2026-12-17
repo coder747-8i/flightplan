@@ -187,6 +187,9 @@ class Server(private val ctx: Context) {
         })
     }
 
+    /** Send the phone's points and get back the merge with the web's (see server/src/mobile.rs). */
+    suspend fun syncPoints(pointsJson: String): String = post("/api/points/sync", buildJsonObject { put("points", json.parseToJsonElement(pointsJson)) })
+
     suspend fun pullTrack(id: String): String = get("/api/tracks/$id")
 
     suspend fun deleteTrack(id: String) = withContext(Dispatchers.IO) {

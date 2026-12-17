@@ -27,6 +27,8 @@ pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/mobile/manifest", get(manifest))
         .route("/sat/{z}/{x}/{y}", get(sat_tile))
+        .route("/points", get(list_points))
+        .route("/points/sync", axum::routing::post(sync_points))
         .route("/mobile/sections", get(sections))
         .route("/mobile/section/{id}", get(section))
         .route("/mobile/dl-style", axum::routing::post(save_style))
@@ -75,6 +77,57 @@ async fn sat_tile(State(s): State<Arc<AppState>>, Path((z, x, y)): Path<(u32, u3
         }
     };
     Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "public, max-age=2592000")], bytes).into_response())
+}
+
+// ---- the owner's own waypoints and landing strips, kept the same on the phone and the web
+// Each point is a JSON object with an `id`, an `updatedAt` (ms) and, once removed, `deleted: true`
+// (kept for a while so a removal reaches the other devices). A sync sends what one device has and
+// gets back the merge: for each id, whichever copy was changed last.
+
+static POINTS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+const TOMBSTONE_MS: i64 = 30 * 86_400_000;
+
+fn points_file(s: &AppState, user: &str) -> std::path::PathBuf {
+    user_dir(s, user).join("points.json")
+}
+
+fn read_points(s: &AppState, user: &str) -> Vec<Value> {
+    std::fs::read(points_file(s, user)).ok().and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok()).unwrap_or_default()
+}
+
+/// The merge of two lists of points, newest change per id, with old removals dropped.
+fn merge_points(mine: Vec<Value>, theirs: Vec<Value>, now: i64) -> Vec<Value> {
+    let mut by: std::collections::BTreeMap<String, Value> = Default::default();
+    for p in mine.into_iter().chain(theirs) {
+        let Some(id) = p["id"].as_str().filter(|i| valid_id(i)).map(str::to_string) else { continue };
+        let at = |v: &Value| v["updatedAt"].as_i64().unwrap_or(0);
+        if by.get(&id).map_or(true, |old| at(&p) > at(old)) {
+            by.insert(id, p);
+        }
+    }
+    by.into_values().filter(|p| !(p["deleted"].as_bool().unwrap_or(false) && now - p["updatedAt"].as_i64().unwrap_or(0) > TOMBSTONE_MS)).collect()
+}
+
+async fn list_points(State(s): State<Arc<AppState>>, CurrentUser(u): CurrentUser) -> Json<Value> {
+    Json(Value::Array(read_points(&s, &u)))
+}
+
+async fn sync_points(State(s): State<Arc<AppState>>, CurrentUser(u): CurrentUser, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+    let sent: Vec<Value> = body["points"].as_array().cloned().unwrap_or_default();
+    if sent.len() > 5000 {
+        return Err(ApiError::status(StatusCode::BAD_REQUEST, "too many points"));
+    }
+    let _g = POINTS_LOCK.lock().await;
+    let now = std::time::SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let merged = merge_points(read_points(&s, &u), sent, now);
+    let f = points_file(&s, &u);
+    if let Some(d) = f.parent() {
+        tokio::fs::create_dir_all(d).await?;
+    }
+    let tmp = f.with_extension("json.tmp");
+    tokio::fs::write(&tmp, serde_json::to_vec(&merged)?).await?;
+    tokio::fs::rename(&tmp, &f).await?;
+    Ok(Json(Value::Array(merged)))
 }
 
 // ---- sections: the US cut into boxes of 2 degrees of latitude by 4 of longitude (about 120 x 180 NM)
@@ -259,6 +312,17 @@ async fn delete_track(State(s): State<Arc<AppState>>, CurrentUser(u): CurrentUse
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn points_merge_by_newest_change() {
+        let a = vec![json!({"id": "u-1", "name": "old", "updatedAt": 10}), json!({"id": "u-2", "updatedAt": 5})];
+        let b = vec![json!({"id": "u-1", "name": "new", "updatedAt": 20}), json!({"id": "u-3", "updatedAt": 1, "deleted": true}), json!({"id": "../x", "updatedAt": 1})];
+        let m = merge_points(a, b, 100);
+        assert_eq!(m.len(), 3);
+        assert_eq!(m.iter().find(|p| p["id"] == "u-1").unwrap()["name"], "new");
+        // a removal older than the keep time is forgotten
+        assert_eq!(merge_points(vec![json!({"id": "u-3", "updatedAt": 1, "deleted": true})], vec![], 40 * 86_400_000).len(), 0);
+    }
 
     #[test]
     fn sections_round_trip() {

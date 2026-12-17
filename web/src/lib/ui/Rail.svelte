@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Layers, Route, CloudSun, Plane, FileText, Footprints, CircleHelp, Moon, Sun, Settings, Lock, LockOpen } from '@lucide/svelte'
+  import { Layers, Route, CloudSun, Plane, FileText, Footprints, MapPinned, CircleHelp, Moon, Sun, Settings, Lock, LockOpen } from '@lucide/svelte'
   import { app, toast, type Panel } from '../stores/app.svelte'
   import { route } from '../stores/route.svelte'
 
@@ -10,6 +10,7 @@
     { id: 'aircraft', label: 'Aircraft', icon: Plane },
     { id: 'briefing', label: 'Briefing', icon: FileText },
     { id: 'tracks', label: 'Tracks', icon: Footprints },
+    { id: 'points', label: 'My places', icon: MapPinned },
   ]
 
   function toggle(id: Panel) {

@@ -72,7 +72,7 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
     val downloads = io.github.coder747_8i.flightplan.data.Downloads(app, server, files, prefs, viewModelScope)
     val sections = io.github.coder747_8i.flightplan.data.Sections(app, server, files, downloads, prefs, viewModelScope)
     val tracks = io.github.coder747_8i.flightplan.data.Tracks(app)
-    val userPoints = io.github.coder747_8i.flightplan.data.UserPoints(files)
+    val userPoints = io.github.coder747_8i.flightplan.data.UserPoints(files).also { up -> up.onChange = { syncPoints() } }
     val wx = io.github.coder747_8i.flightplan.wx.WeatherSource(server, files, viewModelScope)
 
     val signedIn = MutableStateFlow(server.signedIn)
@@ -155,9 +155,28 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Pull plans and the airport list from the server; keep the cached copies if offline. */
+    private var pointsBusy = false
+    private var pointsAgain = false
+    /** Send the phone's own waypoints and strips to the server and take back what the web changed. */
+    fun syncPoints() {
+        if (pointsBusy) { pointsAgain = true; return }
+        pointsBusy = true
+        viewModelScope.launch {
+            try {
+                do {
+                    pointsAgain = false
+                    val merged = server.syncPoints(userPoints.toJson())
+                    userPoints.replaceWith(merged)
+                } while (pointsAgain)
+            } catch (_: Exception) { /* offline: the next change or refresh tries again */ }
+            pointsBusy = false
+        }
+    }
+
     fun sync() {
         if (syncing.value) return
         syncing.value = true
+        syncPoints()
         viewModelScope.launch {
             try {
                 val list = server.plans()
