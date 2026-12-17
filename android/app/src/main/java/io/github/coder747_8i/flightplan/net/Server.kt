@@ -98,7 +98,7 @@ class Server(private val ctx: Context) {
         http.newCall(Request.Builder().url(url(path)).post(rb).build()).execute().use(::check)
     }
 
-    /** Who the server greets ("Justus") and whether it wants a name too (several people). */
+    /** Who the server greets ("Alex") and whether it wants a name too (several people). */
     data class Status(val name: String, val multi: Boolean, val configured: Boolean, val signedIn: Boolean)
 
     suspend fun status(): Status {

@@ -4,7 +4,7 @@
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "/home/justus/projects/flightplan/web", "run", "dev", "--", "--host", "0.0.0.0"],
+      "runtimeArgs": ["--prefix", "web", "run", "dev", "--", "--host", "0.0.0.0"],
       "port": 5173
     }
   ]

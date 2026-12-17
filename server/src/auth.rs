@@ -101,7 +101,7 @@ struct Device {
     /// SHA-256 of the token
     hash: String,
     user: String,
-    /// what the desktop app called itself ("Justus's MacBook")
+    /// what the desktop app called itself ("Alex's MacBook")
     name: String,
     created: u64,
     last_seen: u64,
@@ -1077,8 +1077,8 @@ mod tests {
         assert!(password_problem("short", "").is_some());
         assert!(password_problem("Password123", "").is_some(), "common");
         assert!(password_problem("aaaaaaaaaaaa", "").is_some());
-        assert!(password_problem("Justus2026", "Justus").is_some(), "name plus digits");
-        assert!(password_problem("tailwind over the ridge", "Justus").is_none());
+        assert!(password_problem("Alex2026", "Alex").is_some(), "name plus digits");
+        assert!(password_problem("tailwind over the ridge", "Alex").is_none());
     }
 
     #[test]
@@ -1092,9 +1092,9 @@ mod tests {
         assert!(!a.code_ok("AAAA-BBBB-CCCC"));
         // the same code after a restart, until a password is set
         assert_eq!(Auth::load(dir.join("auth.json")).setup_code(), Some(code.clone()));
-        a.set_password("", "tailwind over the ridge", Some("Justus")).unwrap();
+        a.set_password("", "tailwind over the ridge", Some("Alex")).unwrap();
         assert!(a.setup_code().is_none() && !dir.join("setup-code.txt").exists());
-        assert_eq!(a.get().owner().unwrap().name, "Justus");
+        assert_eq!(a.get().owner().unwrap().name, "Alex");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1103,11 +1103,11 @@ mod tests {
         let dir = tmp();
         std::fs::create_dir_all(&dir).unwrap();
         let h = hash_password("tailwind over the ridge").unwrap();
-        std::fs::write(dir.join("auth.json"), json!({"password": h, "name": "Justus", "sessions": [{"hash": sha("x"), "created": now(), "last_seen": now()}]}).to_string()).unwrap();
+        std::fs::write(dir.join("auth.json"), json!({"password": h, "name": "Alex", "sessions": [{"hash": sha("x"), "created": now(), "last_seen": now()}]}).to_string()).unwrap();
         let a = Auth::load(dir.join("auth.json"));
         let st = a.get();
         assert_eq!(st.users.len(), 1);
-        assert!(st.owner().is_some_and(|o| o.name == "Justus" && o.id == OWNER));
+        assert!(st.owner().is_some_and(|o| o.name == "Alex" && o.id == OWNER));
         assert_eq!(st.sessions[0].user, OWNER);
         assert!(!st.multi);
         drop(st);
@@ -1118,7 +1118,7 @@ mod tests {
     fn sessions_devices_and_paths() {
         let dir = tmp();
         let a = Auth::load(dir.join("auth.json"));
-        a.set_password("", "abcdefghij", Some("Justus")).unwrap();
+        a.set_password("", "abcdefghij", Some("Alex")).unwrap();
         let t = a.open_session(OWNER).unwrap();
         assert_eq!(a.user_of(&with_cookie(&t)).as_deref(), Some(OWNER));
         // desktop pairing: a code, once, for the user who made it
@@ -1140,11 +1140,11 @@ mod tests {
         let t2 = a.open_session(OWNER).unwrap();
         assert!(a.user_of(&with_cookie(&t2)).is_some());
         std::thread::sleep(Duration::from_millis(20));
-        Auth::load(dir.join("auth.json")).set_password("Justus", "qrstuvwxyz", None).unwrap();
+        Auth::load(dir.join("auth.json")).set_password("Alex", "qrstuvwxyz", None).unwrap();
         assert!(a.user_of(&with_cookie(&t2)).is_none(), "sessions from before the outside reset are gone");
         // stored on disk without the token
         let raw = std::fs::read_to_string(dir.join("auth.json")).unwrap();
-        assert!(!raw.contains(&t2) && raw.contains("Justus"));
+        assert!(!raw.contains(&t2) && raw.contains("Alex"));
         // expiry: idle and absolute
         let t0 = now();
         assert!(live(t0 - 86400, t0, t0, IDLE_DAYS));
@@ -1162,14 +1162,14 @@ mod tests {
     fn several_people() {
         let dir = tmp();
         let a = Auth::load(dir.join("auth.json"));
-        a.set_password("", "abcdefghij", Some("Justus")).unwrap();
+        a.set_password("", "abcdefghij", Some("Alex")).unwrap();
         let mut st = a.get();
         st.multi = true;
         st.users.push(User { id: "a1b2c3d4e5f60708".into(), name: "Sam".into(), password: hash_password("klmnopqrst").unwrap(), owner: false, created: now() });
         a.save(&st).unwrap();
         assert!(st.by_name(" sam ").is_some() && st.by_name("nobody").is_none());
         drop(st);
-        // Sam signing out everywhere leaves Justus signed in
+        // Sam signing out everywhere leaves Alex signed in
         let tj = a.open_session(OWNER).unwrap();
         let ts = a.open_session("a1b2c3d4e5f60708").unwrap();
         a.get().sign_out("a1b2c3d4e5f60708");

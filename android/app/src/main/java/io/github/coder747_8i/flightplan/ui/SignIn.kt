@@ -41,8 +41,8 @@ import kotlinx.coroutines.launch
  * Sign in to the Flightplan server with the account password, the same as the web app.
  * Step one finds the server (and its greeting), step two takes the password.
  */
-/** The owner's server: filled in on first start, and can still be changed. */
-const val DEFAULT_SERVER = "https://flightplan.mitchellshomelab.org"
+/** Nothing is filled in: you type the address of your own server. */
+const val DEFAULT_SERVER = ""
 
 @Composable
 fun SignInScreen(model: FlightModel) {

@@ -684,7 +684,7 @@ mod tests {
             let root = std::env::temp_dir().join(format!("fp-sync-{}", new_uid()));
             std::fs::create_dir_all(&root).unwrap();
             let st = flightplan_server::state(flightplan_server::Config::from_root(&root)).unwrap();
-            st.auth.set_password("", "tailwind over the ridge", Some("Justus")).unwrap();
+            st.auth.set_password("", "tailwind over the ridge", Some("Alex")).unwrap();
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}", listener.local_addr().unwrap());
             tokio::spawn(flightplan_server::serve(st, listener));
@@ -699,7 +699,7 @@ mod tests {
             assert!(call(http.clone(), reqwest::Method::POST, format!("{url}/api/auth/pair"), String::new(), Some(json!({"code": "AAAA-BBBB-CCCC"}))).await.is_err());
             let v = call(http.clone(), reqwest::Method::POST, format!("{url}/api/auth/pair"), String::new(), Some(json!({"code": code, "device": "Test Mac"}))).await.unwrap();
             let token = v["token"].as_str().unwrap().to_string();
-            assert_eq!(v["name"], "Justus");
+            assert_eq!(v["name"], "Alex");
             assert!(call(http.clone(), reqwest::Method::POST, format!("{url}/api/auth/pair"), String::new(), Some(json!({"code": code}))).await.is_err(), "codes work once");
             // listening, then a plan saved from the desktop shows up
             let (tx, rx) = mpsc::channel();
@@ -767,7 +767,7 @@ mod tests {
             let root = std::env::temp_dir().join(format!("fp-datapack-{}", new_uid()));
             // the server: a password, the pack installed (and kept for desktops)
             let st = flightplan_server::state(flightplan_server::Config::from_root(&root.join("server"))).unwrap();
-            st.auth.set_password("", "tailwind over the ridge", Some("Justus")).unwrap();
+            st.auth.set_password("", "tailwind over the ridge", Some("Alex")).unwrap();
             flightplan_server::setup::start_zip(st.clone(), pack.clone()).unwrap();
             let wait = |s: std::sync::Arc<flightplan_server::AppState>| async move {
                 for _ in 0..600 {
