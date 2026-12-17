@@ -1,4 +1,4 @@
-// Breadcrumb tracks: reading GPX, KML (FltPlan Go, Google Earth), CSV and JSON position logs, and replaying them.
+// Breadcrumb tracks: reading GPX, KML (FltPlan Go, Google Earth), CSV, JSON position logs and plain text lists of coordinates, and replaying them.
 // The phone app (android/.../data/Gpx.kt, Playback.kt) does the same; keep the two in step.
 import { bearing, distanceNm } from './geo'
 
@@ -128,7 +128,38 @@ function parseJson(text: string): Track {
   return { name: name || 'Track', points }
 }
 
-/** GPX, KML, CSV or JSON, told apart by what the file holds. */
+/**
+ * Plain text: one position per line, latitude then longitude, split by commas, spaces, tabs or semicolons
+ * ("32.5986, -114.6673", "32.5986 -114.6673 1200"). A third number is the altitude in feet, an ISO time on the line
+ * is the time, and N/S/E/W letters work ("N32.5986 W114.6673"). Longitude first reads too when it can't be a latitude.
+ * Lines with any other words (titles, dates written as text) are skipped.
+ */
+function parsePlain(text: string): Track {
+  const iso = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?/
+  const points: Crumb[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    let l = raw.trim()
+    if (!l || l.startsWith('#') || l.startsWith('//')) continue
+    const tm = l.match(iso)?.[0]
+    if (tm) l = l.replace(tm, ' ')
+    const nums: number[] = []
+    const rest = l.replace(/(?:([NSEW])\s*(-?\d+(?:\.\d+)?)|(-?\d+(?:\.\d+)?)\s*°?\s*([NSEW])?)/gi, (_m, a, v1, v2, b) => {
+      const h = `${a ?? ''}${b ?? ''}`.toUpperCase()
+      const x = Number(v1 ?? v2)
+      nums.push(/[SW]/.test(h) ? -Math.abs(x) : x)
+      return ' '
+    })
+    // 12-16-2026 is a date, not a position: coordinates never run a digit straight into a minus and a digit
+    if (nums.length < 2 || /[a-z]/i.test(rest) || /\d-\d/.test(l)) continue
+    let [lat, lon] = nums
+    if (Math.abs(lat) > 90 && Math.abs(lon) <= 90) [lat, lon] = [lon, lat]
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) continue
+    points.push({ lat, lon, alt: nums[2], t: tm ? time(tm.replace(' ', 'T') + (/Z$/.test(tm) ? '' : 'Z')) : 0 })
+  }
+  return { name: 'Track', points }
+}
+
+/** GPX, KML, CSV, JSON or plain text, told apart by what the file holds. */
 export function parseTrack(text: string, fileName = ''): Track {
   const fallback = fileName.replace(/\.[^.]+$/, '') || 'Imported track'
   let t: Track
@@ -136,7 +167,10 @@ export function parseTrack(text: string, fileName = ''): Track {
     const doc = new DOMParser().parseFromString(text, 'application/xml')
     t = /<gpx[\s>]/i.test(text) ? parseGpx(doc) : parseKml(doc)
   } else if (/^\s*[[{]/.test(text)) t = parseJson(text)
-  else t = parseCsv(text)
+  else {
+    t = parseCsv(text)
+    if (!t.points.length) t = parsePlain(text)
+  }
   if (t.name === 'Track') t.name = fallback
   return t
 }

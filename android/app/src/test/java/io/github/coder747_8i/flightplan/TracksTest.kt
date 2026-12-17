@@ -55,6 +55,16 @@ class TracksTest {
         assertEquals(19.44, p[0].gsKt!!, 0.01)
     }
 
+    @Test fun readsPlainText() {
+        val p = Gpx.parseAny("My flight 12-16-2026\n# a comment\n32.5986, -114.6673\n32.6000 -114.6700 1200\nN32.6100 W114.6800\n-114.7, 32.62\n2026-12-16T15:31:00Z 32.63;-114.71\n").second
+        assertEquals(5, p.size)
+        assertEquals(-114.6673, p[0].lon, 1e-9)
+        assertEquals(1200, p[1].altFt)
+        assertEquals(-114.68, p[2].lon, 1e-9)
+        assertEquals(32.62, p[3].lat, 1e-9)
+        assertEquals(1797435060000L, p[4].timeMs)
+    }
+
     @Test fun readsCsv() {
         val p = Gpx.parseAny("time,latitude,longitude,altitude\n,33.1,-111.2,1000\n,33.2,-111.3,1100\n").second
         assertEquals(2, p.size)

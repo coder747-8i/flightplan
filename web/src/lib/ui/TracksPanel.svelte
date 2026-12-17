@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Breadcrumb tracks: open a GPX, KML (FltPlan Go, Google Earth), CSV or JSON file, or one the phone
+  // Breadcrumb tracks: open a GPX, KML (FltPlan Go, Google Earth), CSV JSON or plain text file, or one the phone
   // saved to the server, and replay it on the map (chart/TrackLayer.svelte has the controls).
   import { FileUp, Play, Trash2, CloudUpload, X } from '@lucide/svelte'
   import { onMount } from 'svelte'
@@ -32,7 +32,7 @@
     ;(e.target as HTMLInputElement).value = ''
     if (!f) return
     const t = parseTrack(await f.text(), f.name)
-    if (t.points.length < 2) return toast("That file has no positions in it (GPX, KML, CSV and JSON with latitude and longitude work)")
+    if (t.points.length < 2) return toast("That file has no positions in it (GPX, KML, CSV, JSON and plain text lists of latitude and longitude work)")
     fromFile = true
     sent = false
     replay.load(t)
@@ -83,7 +83,7 @@
 <PanelShell title="Tracks" subtitle="Breadcrumbs from the phone or FltPlan Go, replayed on the map">
   <div class="section-title">Open a file</div>
   <input bind:this={input} type="file" accept=".gpx,.kml,.csv,.json,.txt,application/gpx+xml,application/vnd.google-earth.kml+xml,text/csv,application/json" onchange={pick} hidden />
-  <button class="btn primary" onclick={() => input.click()}><FileUp size={14} /> Open GPX, KML, CSV or JSON</button>
+  <button class="btn primary" onclick={() => input.click()}><FileUp size={14} /> Open GPX, KML, CSV, JSON or text</button>
   <p class="faint note">FltPlan Go: share or export a track log, then open the file here.</p>
 
   {#if replay.track}

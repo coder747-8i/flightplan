@@ -84,7 +84,7 @@ fun TracksPanel(model: FlightModel) {
             }
         }
         ToggleRow("Record by itself", auto, "Starts above 40 kt, stops after 5 minutes parked, and sends it to the server") { model.setTrackAuto(it) }
-        Text("Import reads GPX, KML (FltPlan Go, Google Earth), CSV and JSON, and replays it on the map.", Modifier.padding(horizontal = 18.dp), fontSize = 12.sp, color = gray)
+        Text("Import reads GPX, KML (FltPlan Go, Google Earth), CSV, JSON and plain text lists of coordinates, and replays it on the map.", Modifier.padding(horizontal = 18.dp), fontSize = 12.sp, color = gray)
 
         SectionTitle("On this phone")
         if (saved.isEmpty()) Text("Nothing recorded yet.", Modifier.padding(horizontal = 18.dp), fontSize = 14.sp, color = gray)

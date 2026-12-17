@@ -116,12 +116,44 @@ object Gpx {
         return name to out
     }
 
-    /** GPX, KML, CSV or JSON, told apart by what the file contains. */
+    /**
+     * Plain text: one position per line, latitude then longitude, split by commas, spaces, tabs or semicolons
+     * ("32.5986, -114.6673", "32.5986 -114.6673 1200"). A third number is the altitude in feet, an ISO time on the line is the
+     * time, and N/S/E/W letters work. Longitude first reads too when it can't be a latitude. Lines with other words are skipped.
+     */
+    fun parsePlain(text: String): Pair<String, List<Crumb>> {
+        val iso = Regex("\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?Z?")
+        val numRe = Regex("(?:([NSEW])\\s*(-?\\d+(?:\\.\\d+)?)|(-?\\d+(?:\\.\\d+)?)\\s*\u00b0?\\s*([NSEW])?)", RegexOption.IGNORE_CASE)
+        val out = ArrayList<Crumb>()
+        for (raw in text.lines()) {
+            var l = raw.trim()
+            if (l.isEmpty() || l.startsWith("#") || l.startsWith("//")) continue
+            val tm = iso.find(l)?.value
+            if (tm != null) l = l.replace(tm, " ")
+            val nums = ArrayList<Double>()
+            val rest = numRe.replace(l) { m ->
+                val h = (m.groupValues[1] + m.groupValues[4]).uppercase()
+                val v = m.groupValues[2].ifEmpty { m.groupValues[3] }.toDouble()
+                nums.add(if (h.contains('S') || h.contains('W')) -abs(v) else v)
+                " "
+            }
+            // 12-16-2026 is a date, not a position: coordinates never run a digit straight into a minus and a digit
+            if (nums.size < 2 || rest.any { it.isLetter() } || Regex("\\d-\\d").containsMatchIn(l)) continue
+            var lat = nums[0]; var lon = nums[1]
+            if (abs(lat) > 90 && abs(lon) <= 90) { val t = lat; lat = lon; lon = t }
+            if (abs(lat) > 90 || abs(lon) > 180) continue
+            val t = tm?.let { runCatching { Instant.parse(it.replace(' ', 'T') + (if (it.endsWith("Z")) "" else "Z")).toEpochMilli() }.getOrNull() } ?: 0L
+            out.add(Crumb(lat, lon, nums.getOrNull(2)?.toInt(), t, null))
+        }
+        return "Track" to out
+    }
+
+    /** GPX, KML, CSV, JSON or plain text, told apart by what the file contains. */
     fun parseAny(text: String): Pair<String, List<Crumb>> = when {
         text.contains("<gpx", ignoreCase = true) -> parse(text)
         text.contains("<kml", ignoreCase = true) -> parseKml(text)
         text.trimStart().let { it.startsWith("{") || it.startsWith("[") } -> parseJson(text)
-        else -> parseCsv(text)
+        else -> parseCsv(text).let { if (it.second.isNotEmpty()) it else parsePlain(text) }
     }
 
     private fun unesc(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
