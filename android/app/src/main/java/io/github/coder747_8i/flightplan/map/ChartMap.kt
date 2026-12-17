@@ -57,6 +57,7 @@ private const val SRC_TFR = "fp-tfr"
 private const val SRC_SIGMET = "fp-sigmet"
 private const val SRC_CRUMBS = "fp-crumbs"
 private const val SRC_USER = "fp-user"
+private const val SRC_DRAW = "fp-draw"
 private const val SRC_USER_LINES = "fp-user-lines"
 private const val SRC_PB_LINE = "fp-pb-line"
 private const val SRC_PB_DONE = "fp-pb-done"
@@ -99,6 +100,8 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
     val baseMap by model.baseMap.collectAsState()
     val shading by model.shading.collectAsState()
     val measure by model.measure.collectAsState()
+    val drawn by model.drawRunways.collectAsState()
+    val drawLive by model.drawLive.collectAsState()
     val home by model.homeBase.collectAsState()
     val localRev by model.downloads.localRev.collectAsState()
     val liveRev by model.downloads.liveRev.collectAsState()
@@ -150,11 +153,12 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
                 Area(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast)
             }
             map.addOnMapLongClickListener { ll ->
-                if (model.measure.value != null) return@addOnMapLongClickListener false
+                if (model.measure.value != null || model.drawRunways.value != null) return@addOnMapLongClickListener false
                 model.dropPoint(ll.latitude, ll.longitude)
                 true
             }
             map.addOnMapClickListener { ll ->
+                if (model.drawRunways.value != null) return@addOnMapClickListener true
                 if (model.measure.value != null) {
                     model.addMeasurePoint(ll.latitude, ll.longitude)
                     return@addOnMapClickListener true
@@ -169,6 +173,28 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
                 val apt = id?.let { model.airports.value?.find(it) }
                 model.selectedAirport.value = apt
                 apt != null
+            }
+            // S Pen drawing: while a strip is being drawn the stylus draws and fingers still move the map
+            mapView.setOnTouchListener { _, e ->
+                if (model.drawRunways.value == null || e.getToolType(0) != android.view.MotionEvent.TOOL_TYPE_STYLUS) return@setOnTouchListener false
+                fun at(x: Float, y: Float) = map.projection.fromScreenLocation(android.graphics.PointF(x, y)).let { it.latitude to it.longitude }
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> model.drawLive.value = listOf(at(e.x, e.y))
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        // the pen reports several samples per frame: keep them all so the line follows it closely
+                        val pts = ArrayList(model.drawLive.value)
+                        for (i in 0 until e.historySize) pts.add(at(e.getHistoricalX(i), e.getHistoricalY(i)))
+                        pts.add(at(e.x, e.y))
+                        model.drawLive.value = pts
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val pts = model.drawLive.value + at(e.x, e.y)
+                        model.drawLive.value = emptyList()
+                        if (pts.size >= 2) model.addDrawnRunway(pts.first().first, pts.first().second, pts.last().first, pts.last().second)
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> model.drawLive.value = emptyList()
+                }
+                true
             }
             holder.ready.value = true
         }
@@ -224,6 +250,11 @@ fun ChartMap(model: FlightModel, modifier: Modifier = Modifier) {
     LaunchedEffect(styleRev, sit, tOpts) {
         val style = holder.style ?: return@LaunchedEffect
         drawOwnAndTraffic(style, sit, tOpts)
+    }
+
+    LaunchedEffect(styleRev, drawn, drawLive) {
+        val style = holder.style ?: return@LaunchedEffect
+        drawStripSketch(style, drawn.orEmpty(), drawLive)
     }
 
     LaunchedEffect(styleRev, measure, sit.own?.gsKt) {
@@ -354,6 +385,7 @@ private fun addOverlays(style: Style, pal: Palette, phoneTweaks: Boolean) {
     style.addSource(GeoJsonSource(SRC_SIGMET))
     style.addSource(GeoJsonSource(SRC_CRUMBS))
     style.addSource(GeoJsonSource(SRC_USER))
+    style.addSource(GeoJsonSource(SRC_DRAW))
     style.addSource(GeoJsonSource(SRC_USER_LINES))
     style.addSource(GeoJsonSource(SRC_PB_LINE))
     style.addSource(GeoJsonSource(SRC_PB_DONE))
@@ -409,6 +441,9 @@ private fun addOverlays(style: Style, pal: Palette, phoneTweaks: Boolean) {
     style.addLayer(LineLayer("fp-track", SRC_TRACK).withProperties(
         PF.lineColor(if (pal.name == "night") "#e6edf3" else "#1b2128"), PF.lineWidth(2f), PF.lineDasharray(arrayOf(2f, 1.5f)), PF.lineOpacity(0.85f),
     ))
+    // a strip being drawn with the S Pen: the runways so far and the stroke under the pen
+    style.addLayer(LineLayer("fp-draw-casing", SRC_DRAW).withProperties(PF.lineColor("#000000"), PF.lineWidth(9f), PF.lineOpacity(0.55f), PF.lineCap(Property.LINE_CAP_ROUND)))
+    style.addLayer(LineLayer("fp-draw", SRC_DRAW).withProperties(PF.lineColor("#ffd600"), PF.lineWidth(5f), PF.lineCap(Property.LINE_CAP_ROUND)))
     // the ruler: magenta like every line on the map, dashed so it isn't taken for the route
     style.addLayer(LineLayer("fp-measure-casing", SRC_MEASURE).withProperties(PF.lineColor("#ffffff"), PF.lineWidth(6f), PF.lineOpacity(0.85f)))
     style.addLayer(LineLayer("fp-measure", SRC_MEASURE).withProperties(
@@ -567,15 +602,25 @@ private fun drawUserPoints(style: Style, pts: List<io.github.coder747_8i.flightp
         Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).also {
             it.addStringProperty("id", p.id); it.addStringProperty("name", p.name)
             it.addStringProperty("icon", if (p.isStrip) "user-strip" else "user-wpt")
-            it.addNumberProperty("rot", if (p.isStrip) (p.headingDeg ?: 0) else 0)
+            it.addNumberProperty("rot", if (p.isStrip) (p.allRunways.firstOrNull()?.headingDeg ?: p.headingDeg ?: 0) else 0)
         }
     }
     (style.getSource(SRC_USER) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(feats))
-    val lines = pts.filter { it.isStrip && it.lengthFt != null && it.headingDeg != null }.map { p ->
-        val half = p.lengthFt!! / 2.0 / 6076.12
-        val (la1, lo1) = Geo.destination(p.lat, p.lon, p.headingDeg!!.toDouble(), half)
-        val (la2, lo2) = Geo.destination(p.lat, p.lon, p.headingDeg.toDouble() + 180, half)
-        Feature.fromGeometry(LineString.fromLngLats(listOf(Point.fromLngLat(lo1, la1), Point.fromLngLat(lo2, la2))))
-    }
+    val lines = pts.filter { it.isStrip }.flatMap { p -> p.allRunways.map { r -> runwayLine(r) } }
     (style.getSource(SRC_USER_LINES) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(lines))
+}
+
+/** A runway as a line: its center, heading and length drawn to scale. */
+private fun runwayLine(r: io.github.coder747_8i.flightplan.data.UserRunway): Feature {
+    val half = r.lengthFt / 2.0 / 6076.12
+    val (la1, lo1) = Geo.destination(r.lat, r.lon, r.headingDeg.toDouble(), half)
+    val (la2, lo2) = Geo.destination(r.lat, r.lon, r.headingDeg.toDouble() + 180, half)
+    return Feature.fromGeometry(LineString.fromLngLats(listOf(Point.fromLngLat(lo1, la1), Point.fromLngLat(lo2, la2))))
+}
+
+/** The runways drawn so far with the S Pen, and the stroke still under the pen. */
+private fun drawStripSketch(style: Style, done: List<io.github.coder747_8i.flightplan.data.UserRunway>, live: List<Pair<Double, Double>>) {
+    val feats = done.map { runwayLine(it) }.toMutableList()
+    if (live.size >= 2) feats.add(Feature.fromGeometry(LineString.fromLngLats(live.map { Point.fromLngLat(it.second, it.first) })))
+    (style.getSource(SRC_DRAW) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(feats))
 }

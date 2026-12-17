@@ -133,6 +133,7 @@ fun MainScreen(model: FlightModel) {
     val apt by model.selectedAirport.collectAsState()
     val msg by model.message.collectAsState()
     val measure by model.measure.collectAsState()
+    val drawn by model.drawRunways.collectAsState()
     val profileShown by model.profileShown.collectAsState()
     val profileFull by model.profileFull.collectAsState()
     val stationPage by model.stationPage.collectAsState()
@@ -141,7 +142,7 @@ fun MainScreen(model: FlightModel) {
     val pb by model.playback.collectAsState()
 
     LaunchedEffect(msg) { if (msg != null) { delay(4000); model.message.value = null } }
-    BackHandler(tab != null || apt != null || measure != null || pb != null || profileFull || stationPage != null || airportPage != null || plate != null) {
+    BackHandler(tab != null || apt != null || measure != null || drawn != null || pb != null || profileFull || stationPage != null || airportPage != null || plate != null) {
         when {
             plate != null -> model.plate.value = null
             stationPage != null -> model.stationPage.value = null
@@ -149,6 +150,7 @@ fun MainScreen(model: FlightModel) {
             profileFull -> model.profileFull.value = false
             tab != null -> model.tab.value = null
             apt != null -> model.selectedAirport.value = null
+            drawn != null -> model.cancelDrawStrip()
             measure != null -> model.measure.value = null
             else -> model.playback.value = null
         }
@@ -172,6 +174,7 @@ fun MainScreen(model: FlightModel) {
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
                 when {
                     apt != null -> AirportCard(model, apt!!, sit)
+                    drawn != null -> DrawBar(model, drawn!!.size)
                     measure != null -> MeasureBar(model, measure!!.size)
                     pb != null -> PlaybackBar(model, pb!!)
                     else -> {
@@ -332,6 +335,19 @@ private fun PlaybackBar(model: FlightModel, pb: io.github.coder747_8i.flightplan
                 for (sp in listOf(1, 2, 5, 10, 30, 60, 120)) FilterChip(pb.speed == sp, { model.playbackUpdate { it.copy(speed = sp) } }, label = { Text("${sp}×") })
             }
         }
+    }
+}
+
+@Composable
+private fun DrawBar(model: FlightModel, runways: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        HaloText(
+            if (runways == 0) "Draw the runway with the S Pen, end to end" else "$runways runway${if (runways > 1) "s" else ""} drawn. Draw another, or tap Done",
+            14.sp, modifier = Modifier.weight(1f).padding(start = 8.dp),
+        )
+        MapControl(Icons.Filled.Undo, "Undo", label = "UNDO") { model.drawRunways.value = model.drawRunways.value?.dropLast(1) }
+        MapControl(Icons.Filled.Close, "Cancel", label = "CANCEL") { model.cancelDrawStrip() }
+        MapControl(Icons.Filled.Check, "Done", label = "DONE") { model.finishDrawStrip() }
     }
 }
 

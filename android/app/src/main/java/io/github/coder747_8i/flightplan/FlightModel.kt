@@ -112,6 +112,12 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
     val flyTo = MutableStateFlow<Triple<Double, Double, Double>?>(null)
     /** measuring: the points tapped so far, or null when the ruler is off */
     val measure = MutableStateFlow<List<Pair<Double, Double>>?>(null)
+    /** drawing a landing strip with the S Pen: the runways drawn so far, or null when drawing is off */
+    val drawRunways = MutableStateFlow<List<io.github.coder747_8i.flightplan.data.UserRunway>?>(null)
+    /** the stroke being drawn right now (lat, lon pairs) */
+    val drawLive = MutableStateFlow<List<Pair<Double, Double>>>(emptyList())
+    private var drawBase: io.github.coder747_8i.flightplan.data.UserPoint? = null
+    private var drawPrevMap: String? = null
     /** the vertical profile of the active route, its docked strip, and full screen */
     val profile = MutableStateFlow<ProfileData?>(null)
     val profileShown = MutableStateFlow(prefs.profileShown)
@@ -421,7 +427,7 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
         if (fromServer) viewModelScope.launch { runCatching { server.deleteTrack(id) } }
     }
 
-    /** Import a GPX, KML (FltPlan Go, Google Earth) or CSV file of positions. */
+    /** Import a GPX, KML (FltPlan Go, Google Earth), CSV or JSON file of positions. */
     fun importTrack(uri: Uri) {
         viewModelScope.launch {
             try {
@@ -474,6 +480,50 @@ class FlightModel(app: Application) : AndroidViewModel(app) {
         if (c == null) { message.value = "No position yet"; return }
         draftPoint.value = io.github.coder747_8i.flightplan.data.UserPoint("u-" + System.currentTimeMillis(), "", if (strip) "strip" else "waypoint", c.first, c.second,
             headingDeg = if (strip) o?.track?.toInt()?.let { (it + 360) % 360 } else null)
+    }
+
+    /** Draw a strip on the satellite map with the S Pen: one stroke per runway. [base] is a strip being edited, which keeps its runways and gets the new ones added. */
+    fun startDrawStrip(base: io.github.coder747_8i.flightplan.data.UserPoint? = null) {
+        drawBase = base
+        drawRunways.value = base?.allRunways.orEmpty()
+        drawLive.value = emptyList()
+        if (baseMap.value != "sat") { drawPrevMap = baseMap.value; setBaseMap("sat") }
+        tab.value = null; selectedAirport.value = null; measure.value = null
+        val c = base?.let { it.lat to it.lon } ?: _sit.value.own?.let { it.lat to it.lon }
+        if (c != null) flyTo.value = Triple(c.first, c.second, 15.0)
+        message.value = "Draw each runway with the S Pen, end to end. Fingers still move the map."
+    }
+
+    /** A stroke ended: its two ends make a runway. */
+    fun addDrawnRunway(aLat: Double, aLon: Double, bLat: Double, bLon: Double) {
+        val r = io.github.coder747_8i.flightplan.data.UserRunway.fromStroke(aLat, aLon, bLat, bLon) ?: return
+        drawRunways.value = drawRunways.value?.plus(r)
+    }
+
+    private fun endDraw() {
+        drawRunways.value = null; drawLive.value = emptyList(); drawBase = null
+        drawPrevMap?.let { setBaseMap(it) }; drawPrevMap = null
+    }
+
+    fun cancelDrawStrip() {
+        val base = drawBase
+        endDraw()
+        if (base != null) { draftPoint.value = base; openTab(Tab.Points) }
+    }
+
+    /** Done drawing: the strip opens in the editor to be named and saved. */
+    fun finishDrawStrip() {
+        val rs = drawRunways.value.orEmpty()
+        val base = drawBase
+        endDraw()
+        if (rs.isEmpty()) { if (base != null) { draftPoint.value = base; openTab(Tab.Points) }; return }
+        val cLat = rs.map { it.lat }.average(); val cLon = rs.map { it.lon }.average()
+        val first = rs.first()
+        val p = (base ?: io.github.coder747_8i.flightplan.data.UserPoint("u-" + System.currentTimeMillis(), "", "strip", cLat, cLon)).copy(
+            kind = "strip", lat = cLat, lon = cLon, runways = rs, headingDeg = first.headingDeg, lengthFt = first.lengthFt, widthFt = first.widthFt,
+        )
+        draftPoint.value = p
+        openTab(Tab.Points)
     }
 
     fun dropPoint(lat: Double, lon: Double) {
